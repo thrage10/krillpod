@@ -5,7 +5,7 @@
       "schedule": "10 5 * * *"
     },
     {
-      "path": "/api/cron/fetch-prompts",
+      "path": "/api/cron/update-popularity",
       "schedule": "50 23 * * *"
     }
   ]
