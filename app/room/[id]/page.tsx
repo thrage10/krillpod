@@ -146,8 +146,9 @@ function RoomPageInner() {
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` }, (payload) => {
           const updated = payload.new as Room
           setRoom(updated)
-          // In sync mode, server advancing the round resets everyone together
-          if (updated.status === 'active' && updated.current_round > localRoundRef.current && updated.round_started_at) {
+          // In sync mode only: server advancing the round moves everyone together.
+          // In async mode the player controls their own pace via the "next prompt" button.
+          if (updated.mode === 'sync' && updated.status === 'active' && updated.current_round > localRoundRef.current && updated.round_started_at) {
             localRoundRef.current = updated.current_round
             setLocalRound(updated.current_round)
             roundResultRef.current = null
