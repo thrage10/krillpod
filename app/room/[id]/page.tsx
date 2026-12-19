@@ -51,11 +51,13 @@ function RoomPageInner() {
   const [roundResult, setRoundResult] = useState<RoundResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS)
+  const [localRound, setLocalRound] = useState(1)
 
   // Refs so timer callback always has fresh values without re-subscribing
   const answerRef = useRef('')
   const submittingRef = useRef(false)
   const roundResultRef = useRef<RoundResult | null>(null)
+  const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -107,6 +109,7 @@ function RoomPageInner() {
 
     const supabase = createClient()
     let channel: ReturnType<typeof supabase.channel> | null = null
+    let cancelled = false
 
     async function setup() {
       const { data: r } = await supabase
@@ -127,18 +130,26 @@ function RoomPageInner() {
         setPromptTexts(map)
       }
 
+      if (cancelled) return
+
       setRoom(r)
+      setLocalRound(r.current_round ?? 1)
+      localRoundRef.current = r.current_round ?? 1
       if (r.status === 'active' && r.round_started_at) startTimer(r.round_started_at)
       await loadMembers(supabase)
       if (r.status === 'revealed') await loadSubmissions(supabase)
+
+      if (cancelled) return
 
       channel = supabase
         .channel(`room:${id}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` }, (payload) => {
           const updated = payload.new as Room
           setRoom(updated)
-          if (updated.status === 'active' && updated.round_started_at) {
-            // New round — reset state and restart timer
+          // In sync mode, server advancing the round resets everyone together
+          if (updated.status === 'active' && updated.current_round > localRoundRef.current && updated.round_started_at) {
+            localRoundRef.current = updated.current_round
+            setLocalRound(updated.current_round)
             roundResultRef.current = null
             setRoundResult(null)
             setAnswer('')
@@ -161,6 +172,7 @@ function RoomPageInner() {
     setup()
 
     return () => {
+      cancelled = true
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
@@ -225,12 +237,27 @@ function RoomPageInner() {
     submittingRef.current = false
   }
 
+  function handleNext() {
+    const next = localRound + 1
+    localRoundRef.current = next
+    setLocalRound(next)
+    roundResultRef.current = null
+    setRoundResult(null)
+    setAnswer('')
+    answerRef.current = ''
+    submittingRef.current = false
+    setSubmitting(false)
+    const now = new Date().toISOString()
+    startTimer(now)
+    setTimeout(() => inputRef.current?.focus(), 50)
+  }
+
   const myMembership = members.find((m) => m.user_id === user?.id)
   const isHost = room?.host_id === user?.id
   const totalRounds = room?.prompt_ids?.length ?? 7
-  const currentRound: number = room?.current_round ?? 1
-  const currentPromptId = room?.prompt_ids?.[currentRound - 1] ?? null
+  const currentPromptId = room?.prompt_ids?.[localRound - 1] ?? null
   const currentPromptText = currentPromptId ? (promptTexts[currentPromptId] ?? '') : ''
+  const isLastRound = localRound >= totalRounds
 
   if (!room) {
     return (
@@ -286,10 +313,10 @@ function RoomPageInner() {
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <p className="text-zinc-500 text-xs uppercase tracking-wider">prompt {currentRound} of {totalRounds}</p>
+            <p className="text-zinc-500 text-xs uppercase tracking-wider">prompt {localRound} of {totalRounds}</p>
             <div className="flex gap-1 mt-1.5">
               {Array.from({ length: totalRounds }, (_, i) => (
-                <div key={i} className={`h-1 w-5 rounded-full ${i < currentRound ? 'bg-indigo-500' : 'bg-zinc-700'}`} />
+                <div key={i} className={`h-1 w-5 rounded-full ${i < localRound ? 'bg-indigo-500' : 'bg-zinc-700'}`} />
               ))}
             </div>
           </div>
@@ -339,9 +366,16 @@ function RoomPageInner() {
             ) : (
               <p className="text-zinc-400 font-semibold">no match for "{answer}"</p>
             )}
-            <p className="text-zinc-500 text-xs mt-3">
-              {currentRound < totalRounds ? 'waiting for next prompt...' : 'waiting for results...'}
-            </p>
+            {!isLastRound ? (
+              <button
+                onClick={handleNext}
+                className="mt-4 w-full bg-indigo-600 hover:bg-indigo-500 rounded-xl py-2.5 font-semibold text-sm transition-colors"
+              >
+                next prompt →
+              </button>
+            ) : (
+              <p className="text-zinc-500 text-xs mt-3">waiting for results...</p>
+            )}
           </div>
         )}
 
