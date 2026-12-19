@@ -9,6 +9,7 @@ export default function Home() {
   const [nickname, setNickname] = useState('')
   const [groupCode, setGroupCode] = useState('')
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [view, setView] = useState<'entry' | 'menu'>('entry')
 
   useEffect(() => {
@@ -18,9 +19,12 @@ export default function Home() {
   async function handleStart() {
     if (!nickname.trim()) return
     setLoading(true)
+    setError('')
     try {
       await createUser(nickname.trim())
       setView('menu')
+    } catch (e: any) {
+      setError(e?.message ?? 'something went wrong, try again')
     } finally {
       setLoading(false)
     }
@@ -29,18 +33,27 @@ export default function Home() {
   async function handleJoinGroup() {
     if (!groupCode.trim()) return
     setLoading(true)
+    setError('')
     const user = getLocalUser()
     if (!user) { setView('entry'); return }
 
-    const res = await fetch('/api/group/join', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ inviteCode: groupCode.trim(), userId: user.id }),
-    })
-    setLoading(false)
-    if (res.ok) {
-      const group = await res.json()
-      router.push(`/group/${group.invite_code}`)
+    try {
+      const res = await fetch('/api/group/join', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ inviteCode: groupCode.trim(), userId: user.id }),
+      })
+      if (res.ok) {
+        const group = await res.json()
+        router.push(`/group/${group.invite_code}`)
+      } else {
+        const data = await res.json().catch(() => ({}))
+        setError(data.error ?? 'group not found')
+      }
+    } catch (e: any) {
+      setError(e?.message ?? 'something went wrong')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -57,7 +70,9 @@ export default function Home() {
             onChange={(e) => setNickname(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleStart()}
             maxLength={20}
+            autoFocus
           />
+          {error && <p className="text-red-400 text-sm text-center">{error}</p>}
           <button
             onClick={handleStart}
             disabled={!nickname.trim() || loading}
@@ -81,6 +96,7 @@ export default function Home() {
         >
           create a group
         </button>
+        {error && <p className="text-red-400 text-sm text-center">{error}</p>}
         <div className="flex gap-2">
           <input
             className="flex-1 bg-zinc-800 rounded-xl px-4 py-3 text-white placeholder-zinc-500 outline-none focus:ring-2 focus:ring-indigo-500 uppercase tracking-widest"
