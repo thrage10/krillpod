@@ -39,6 +39,7 @@ export type Room = {
   host_id: string
   created_at: string
   started_at: string | null
+  round_started_at: string | null
   revealed_at: string | null
 }
 

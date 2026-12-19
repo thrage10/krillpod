@@ -74,10 +74,10 @@ export async function POST(req: Request) {
         .update({ status: 'revealed', revealed_at: new Date().toISOString() })
         .eq('id', roomId)
     } else {
-      // Advance to next round
+      // Advance to next round — stamp start time so all clients sync their timers
       await supabase
         .from('rooms')
-        .update({ current_round: round + 1 })
+        .update({ current_round: round + 1, round_started_at: new Date().toISOString() })
         .eq('id', roomId)
     }
   }

@@ -1,15 +1,42 @@
 'use client'
 
 import { Suspense } from 'react'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import type { Room, Submission } from '@/lib/types'
 import { TIER_LABELS } from '@/lib/types'
 
+const ROUND_SECONDS = 20
+
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
+
+function CountdownRing({ secondsLeft, total }: { secondsLeft: number; total: number }) {
+  const r = 28
+  const circ = 2 * Math.PI * r
+  const dash = Math.max(0, secondsLeft / total) * circ
+  const urgent = secondsLeft <= 5
+  return (
+    <div className="relative w-16 h-16 flex items-center justify-center">
+      <svg className="absolute inset-0 -rotate-90" width="64" height="64">
+        <circle cx="32" cy="32" r={r} fill="none" stroke="#27272a" strokeWidth="4" />
+        <circle
+          cx="32" cy="32" r={r} fill="none"
+          stroke={urgent ? '#ef4444' : '#6366f1'}
+          strokeWidth="4"
+          strokeDasharray={`${dash} ${circ}`}
+          strokeLinecap="round"
+          style={{ transition: 'stroke-dasharray 0.25s linear, stroke 0.3s' }}
+        />
+      </svg>
+      <span className={`text-lg font-bold tabular-nums ${urgent ? 'text-red-400' : 'text-white'}`}>
+        {secondsLeft}
+      </span>
+    </div>
+  )
+}
 
 function RoomPageInner() {
   const { id } = useParams<{ id: string }>()
@@ -17,14 +44,63 @@ function RoomPageInner() {
   const user = getLocalUser()
 
   const [room, setRoom] = useState<Room | null>(null)
-  const [promptTexts, setPromptTexts] = useState<Record<string, string>>({}) // promptId → text
+  const [promptTexts, setPromptTexts] = useState<Record<string, string>>({})
   const [members, setMembers] = useState<RoomMember[]>([])
   const [submissions, setSubmissions] = useState<(Submission & { nickname: string })[]>([])
   const [answer, setAnswer] = useState('')
   const [roundResult, setRoundResult] = useState<RoundResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [startTime, setStartTime] = useState<number | null>(null)
+  const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS)
+
+  // Refs so timer callback always has fresh values without re-subscribing
+  const answerRef = useRef('')
+  const submittingRef = useRef(false)
+  const roundResultRef = useRef<RoundResult | null>(null)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const startTimer = useCallback((roundStartedAt: string) => {
+    if (timerRef.current) clearInterval(timerRef.current)
+
+    function tick() {
+      const elapsed = (Date.now() - new Date(roundStartedAt).getTime()) / 1000
+      const remaining = Math.max(0, Math.ceil(ROUND_SECONDS - elapsed))
+      setSecondsLeft(remaining)
+
+      if (remaining === 0) {
+        clearInterval(timerRef.current!)
+        // Auto-submit if not already submitted
+        if (!roundResultRef.current && !submittingRef.current) {
+          autoSubmit()
+        }
+      }
+    }
+
+    timerRef.current = setInterval(tick, 250)
+    tick()
+  }, [])
+
+  const autoSubmit = useCallback(async () => {
+    submittingRef.current = true
+    setSubmitting(true)
+    const currentAnswer = answerRef.current.trim()
+
+    const res = await fetch('/api/room/submit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        roomId: id,
+        userId: user!.id,
+        answer: currentAnswer || '—',
+        timeMsElapsed: ROUND_SECONDS * 1000,
+      }),
+    })
+    const data = await res.json()
+    roundResultRef.current = data
+    setRoundResult(data)
+    setSubmitting(false)
+    submittingRef.current = false
+  }, [id, user])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -35,13 +111,12 @@ function RoomPageInner() {
     async function setup() {
       const { data: r } = await supabase
         .from('rooms')
-        .select('*, prompts:prompt_ids')
+        .select('*')
         .eq('id', id)
         .single()
 
       if (!r) { router.push('/'); return }
 
-      // Load prompt texts for all rounds
       if (r.prompt_ids?.length) {
         const { data: ps } = await supabase
           .from('prompts')
@@ -53,21 +128,29 @@ function RoomPageInner() {
       }
 
       setRoom(r)
-      if (r.status === 'active') setStartTime(Date.now())
+      if (r.status === 'active' && r.round_started_at) startTimer(r.round_started_at)
       await loadMembers(supabase)
       if (r.status === 'revealed') await loadSubmissions(supabase)
 
-      // Set up realtime — all .on() calls must come before .subscribe()
       channel = supabase
         .channel(`room:${id}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` }, (payload) => {
           const updated = payload.new as Room
           setRoom(updated)
-          // New round started — clear the previous answer/result so the input reappears
-          setRoundResult(null)
-          setAnswer('')
-          if (updated.status === 'active') setStartTime(Date.now())
-          if (updated.status === 'revealed') loadSubmissions(supabase)
+          if (updated.status === 'active' && updated.round_started_at) {
+            // New round — reset state and restart timer
+            roundResultRef.current = null
+            setRoundResult(null)
+            setAnswer('')
+            answerRef.current = ''
+            submittingRef.current = false
+            setSubmitting(false)
+            startTimer(updated.round_started_at)
+          }
+          if (updated.status === 'revealed') {
+            if (timerRef.current) clearInterval(timerRef.current)
+            loadSubmissions(supabase)
+          }
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${id}` }, () => {
           loadMembers(supabase)
@@ -79,8 +162,9 @@ function RoomPageInner() {
 
     return () => {
       channel?.unsubscribe()
+      if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [id])
+  }, [id, startTimer])
 
   async function loadMembers(supabase: ReturnType<typeof createClient>) {
     const { data } = await supabase
@@ -111,32 +195,40 @@ function RoomPageInner() {
 
   async function handleStart() {
     const supabase = createClient()
+    const now = new Date().toISOString()
     await supabase
       .from('rooms')
-      .update({ status: 'active', started_at: new Date().toISOString() })
+      .update({ status: 'active', started_at: now, round_started_at: now })
       .eq('id', id)
   }
 
   async function handleSubmit() {
-    if (!answer.trim() || submitting) return
+    if (!answerRef.current.trim() || submittingRef.current || roundResultRef.current) return
+    if (timerRef.current) clearInterval(timerRef.current)
+    submittingRef.current = true
     setSubmitting(true)
-    const timeMsElapsed = startTime ? Date.now() - startTime : null
 
     const res = await fetch('/api/room/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ roomId: id, userId: user!.id, answer: answer.trim(), timeMsElapsed }),
+      body: JSON.stringify({
+        roomId: id,
+        userId: user!.id,
+        answer: answerRef.current.trim(),
+        timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
+      }),
     })
-
     const data = await res.json()
+    roundResultRef.current = data
     setRoundResult(data)
     setSubmitting(false)
+    submittingRef.current = false
   }
 
   const myMembership = members.find((m) => m.user_id === user?.id)
   const isHost = room?.host_id === user?.id
   const totalRounds = room?.prompt_ids?.length ?? 7
-  const currentRound: number = (room as any)?.current_round ?? 1
+  const currentRound: number = room?.current_round ?? 1
   const currentPromptId = room?.prompt_ids?.[currentRound - 1] ?? null
   const currentPromptText = currentPromptId ? (promptTexts[currentPromptId] ?? '') : ''
 
@@ -153,8 +245,7 @@ function RoomPageInner() {
     return (
       <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto">
         <h1 className="text-2xl font-bold mb-1">lobby</h1>
-        <p className="text-zinc-500 text-sm mb-6">{room.mode} · {totalRounds} prompts</p>
-
+        <p className="text-zinc-500 text-sm mb-6">{room.mode} · {totalRounds} prompts · {ROUND_SECONDS}s each</p>
         <div className="bg-zinc-900 rounded-2xl p-4 mb-6">
           <p className="text-zinc-500 text-xs uppercase tracking-wider mb-3">waiting for</p>
           <div className="space-y-2">
@@ -167,7 +258,6 @@ function RoomPageInner() {
             ))}
           </div>
         </div>
-
         {!myMembership && (
           <button onClick={handleJoin} className="w-full bg-indigo-600 hover:bg-indigo-500 rounded-xl py-3 font-semibold mb-3 transition-colors">
             join room
@@ -193,24 +283,25 @@ function RoomPageInner() {
 
     return (
       <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto flex flex-col">
+        {/* Header */}
         <div className="flex items-center justify-between mb-6">
-          <span className="text-zinc-500 text-xs uppercase tracking-wider">
-            prompt {currentRound} of {totalRounds}
-          </span>
-          <div className="flex gap-1">
-            {Array.from({ length: totalRounds }, (_, i) => (
-              <div
-                key={i}
-                className={`h-1.5 w-5 rounded-full ${i < currentRound ? 'bg-indigo-500' : 'bg-zinc-700'}`}
-              />
-            ))}
+          <div>
+            <p className="text-zinc-500 text-xs uppercase tracking-wider">prompt {currentRound} of {totalRounds}</p>
+            <div className="flex gap-1 mt-1.5">
+              {Array.from({ length: totalRounds }, (_, i) => (
+                <div key={i} className={`h-1 w-5 rounded-full ${i < currentRound ? 'bg-indigo-500' : 'bg-zinc-700'}`} />
+              ))}
+            </div>
           </div>
+          {!alreadySubmitted && <CountdownRing secondsLeft={secondsLeft} total={ROUND_SECONDS} />}
         </div>
 
+        {/* Prompt */}
         <div className="mb-8">
           <h2 className="text-2xl font-bold leading-snug">{currentPromptText}</h2>
         </div>
 
+        {/* Input or result */}
         {!alreadySubmitted ? (
           <div className="space-y-3">
             <input
@@ -218,7 +309,7 @@ function RoomPageInner() {
               className="w-full bg-zinc-800 rounded-xl px-4 py-4 text-white text-lg placeholder-zinc-600 outline-none focus:ring-2 focus:ring-indigo-500"
               placeholder="your answer..."
               value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
+              onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value }}
               onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
               disabled={submitting}
               autoFocus
@@ -232,21 +323,21 @@ function RoomPageInner() {
             </button>
           </div>
         ) : (
-          <div className={`rounded-2xl p-5 ${roundResult.matched ? 'bg-green-900/40 border border-green-700' : 'bg-red-900/30 border border-red-800'}`}>
+          <div className={`rounded-2xl p-5 ${roundResult.matched ? 'bg-green-900/40 border border-green-700' : 'bg-zinc-800/60 border border-zinc-700'}`}>
             {roundResult.matched ? (
               <>
-                <p className="text-green-400 font-bold text-xl mb-1">
-                  {roundResult.matchedAnswer}
-                </p>
+                <p className="text-green-400 font-bold text-xl mb-1">{roundResult.matchedAnswer}</p>
                 <p className="text-green-300 text-sm mb-1">
-                  {TIER_LABELS[roundResult.score ?? 0] ?? roundResult.score} +{roundResult.score}
+                  {TIER_LABELS[roundResult.score ?? 0]} +{roundResult.score}
                 </p>
                 {!roundResult.exact && (
                   <p className="text-zinc-400 text-xs">matched "{answer}" via fuzzy</p>
                 )}
               </>
+            ) : answer === '—' ? (
+              <p className="text-zinc-400 font-semibold">time's up — no answer</p>
             ) : (
-              <p className="text-red-400 font-semibold">no match for "{answer}"</p>
+              <p className="text-zinc-400 font-semibold">no match for "{answer}"</p>
             )}
             <p className="text-zinc-500 text-xs mt-3">
               {currentRound < totalRounds ? 'waiting for next prompt...' : 'waiting for results...'}
@@ -254,11 +345,11 @@ function RoomPageInner() {
           </div>
         )}
 
+        {/* Players */}
         <div className="mt-auto pt-8">
-          <p className="text-zinc-500 text-xs uppercase tracking-wider mb-2">players</p>
           <div className="flex flex-wrap gap-2">
             {members.map((m) => (
-              <div key={m.user_id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm bg-zinc-800 text-zinc-400">
+              <div key={m.user_id} className="px-3 py-1.5 rounded-full text-sm bg-zinc-800 text-zinc-400">
                 {m.users.nickname}
               </div>
             ))}
@@ -268,27 +359,22 @@ function RoomPageInner() {
     )
   }
 
-  // REVEALED — group by round, show totals
+  // REVEALED
   const rounds = Array.from({ length: totalRounds }, (_, i) => i + 1)
   const userTotals: Record<string, { nickname: string; total: number }> = {}
   submissions.forEach((s) => {
     if (!userTotals[s.user_id]) userTotals[s.user_id] = { nickname: s.nickname, total: 0 }
     userTotals[s.user_id].total += s.score ?? 0
   })
-  const leaderboard = Object.entries(userTotals)
-    .sort(([, a], [, b]) => b.total - a.total)
+  const leaderboard = Object.entries(userTotals).sort(([, a], [, b]) => b.total - a.total)
 
   return (
     <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto">
       <h1 className="text-2xl font-bold mb-6">results</h1>
 
-      {/* Leaderboard */}
       <div className="space-y-2 mb-8">
         {leaderboard.map(([uid, { nickname, total }], i) => (
-          <div
-            key={uid}
-            className={`bg-zinc-900 rounded-2xl px-4 py-3 flex items-center justify-between ${uid === user?.id ? 'ring-1 ring-indigo-500' : ''}`}
-          >
+          <div key={uid} className={`bg-zinc-900 rounded-2xl px-4 py-3 flex items-center justify-between ${uid === user?.id ? 'ring-1 ring-indigo-500' : ''}`}>
             <div className="flex items-center gap-3">
               <span className="text-zinc-500 w-5 text-sm">{i + 1}</span>
               <span className="font-medium">{nickname}</span>
@@ -298,11 +384,11 @@ function RoomPageInner() {
         ))}
       </div>
 
-      {/* Per-round breakdown */}
       {rounds.map((r) => {
         const promptId = room.prompt_ids?.[r - 1]
         const promptText = promptId ? promptTexts[promptId] : ''
-        const roundSubs = submissions.filter((s) => (s as any).round === r)
+        const roundSubs = submissions
+          .filter((s) => (s as any).round === r)
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
         return (
           <div key={r} className="mb-6">
@@ -313,10 +399,10 @@ function RoomPageInner() {
                 <div key={s.id} className={`flex justify-between items-center px-3 py-2 rounded-xl bg-zinc-900 text-sm ${s.user_id === user?.id ? 'ring-1 ring-indigo-500/50' : ''}`}>
                   <div>
                     <span className="font-medium mr-2">{s.nickname}</span>
-                    <span className="text-zinc-500">{s.matched_answer ?? <span className="text-red-400">— ({s.raw_answer})</span>}</span>
+                    <span className="text-zinc-500">{s.matched_answer ?? <span className="text-zinc-600">— ({s.raw_answer})</span>}</span>
                   </div>
                   <span className="text-indigo-400 font-semibold text-xs">
-                    {s.score ? `${TIER_LABELS[s.score] ?? ''} +${s.score}` : '—'}
+                    {s.score ? `${TIER_LABELS[s.score]} +${s.score}` : '—'}
                   </span>
                 </div>
               ))}
