@@ -325,7 +325,11 @@ function RoomPageInner() {
 
         {/* Prompt */}
         <div className="mb-8">
-          <h2 className="text-2xl font-bold leading-snug">{currentPromptText}</h2>
+          {currentPromptText ? (
+            <h2 className="text-2xl font-bold leading-snug">{currentPromptText}</h2>
+          ) : (
+            <div className="h-8 w-3/4 bg-zinc-800 rounded animate-pulse" />
+          )}
         </div>
 
         {/* Input or result */}
