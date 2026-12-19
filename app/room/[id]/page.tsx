@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import type { Room, Submission } from '@/lib/types'
-import { TIER_LABELS } from '@/lib/types'
+import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
 
 const ROUND_SECONDS = 20
 
@@ -359,7 +359,7 @@ function RoomPageInner() {
               <>
                 <p className="text-green-400 font-bold text-xl mb-1">{roundResult.matchedAnswer}</p>
                 <p className="text-green-300 text-sm mb-1">
-                  {TIER_LABELS[roundResult.score ?? 0]} +{roundResult.score}
+                  {TIER_LABELS[roundResult.score ?? 0]} +{TIER_POINTS[roundResult.score ?? 0] ?? roundResult.score}
                 </p>
                 {!roundResult.exact && (
                   <p className="text-zinc-400 text-xs">matched "{answer}" via fuzzy</p>
@@ -402,7 +402,7 @@ function RoomPageInner() {
   const userTotals: Record<string, { nickname: string; total: number }> = {}
   submissions.forEach((s) => {
     if (!userTotals[s.user_id]) userTotals[s.user_id] = { nickname: s.nickname, total: 0 }
-    userTotals[s.user_id].total += s.score ?? 0
+    userTotals[s.user_id].total += TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
   })
   const leaderboard = Object.entries(userTotals).sort(([, a], [, b]) => b.total - a.total)
 
@@ -440,7 +440,7 @@ function RoomPageInner() {
                     <span className="text-zinc-500">{s.matched_answer ?? <span className="text-zinc-600">— ({s.raw_answer})</span>}</span>
                   </div>
                   <span className="text-indigo-400 font-semibold text-xs">
-                    {s.score ? `${TIER_LABELS[s.score]} +${s.score}` : '—'}
+                    {s.score ? `${TIER_LABELS[s.score]} +${TIER_POINTS[s.score] ?? s.score}` : '—'}
                   </span>
                 </div>
               ))}

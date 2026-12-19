@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { matchAnswer } from '@/lib/krillion/match'
+import { TIER_POINTS } from '@/lib/types'
 import type { Answer } from '@/lib/types'
 
 export async function POST(req: Request) {
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
 
   const answers: Answer[] = prompt?.answers ?? []
   const result = matchAnswer(answer, answers)
+  const pointScore = result.matched ? (TIER_POINTS[result.answer.score] ?? result.answer.score) : null
 
   const { error } = await supabase
     .from('submissions')
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
       round,
       raw_answer: answer,
       matched_answer: result.matched ? result.answer.name : null,
-      score: result.matched ? result.answer.score : null,
+      score: pointScore,
       time_ms: timeMsElapsed ?? null,
     }, { onConflict: 'room_id,user_id,round' })
 
@@ -85,7 +87,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     matched: result.matched,
     matchedAnswer: result.matched ? result.answer.name : null,
-    score: result.matched ? result.answer.score : null,
+    score: pointScore,
     exact: result.matched ? result.exact : null,
     round,
     allDone,

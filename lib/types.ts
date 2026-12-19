@@ -58,10 +58,13 @@ export type MatchResult =
   | { matched: true; answer: Answer; exact: boolean }
   | { matched: false }
 
+// DB stores tier as 1-5; display as points (10/30/60/80/100)
+export const TIER_POINTS: Record<number, number> = {
+  1: 10, 2: 30, 3: 60, 4: 80, 5: 100,
+  10: 10, 30: 30, 60: 60, 80: 80, 100: 100,
+}
+
 export const TIER_LABELS: Record<number, string> = {
-  10:  'Plankton',
-  30:  'Schooler',
-  60:  'Rare',
-  80:  'Deep Cut',
-  100: 'Krillion',
+  1: 'Plankton', 2: 'Schooler', 3: 'Rare', 4: 'Deep Cut', 5: 'Krillion',
+  10: 'Plankton', 30: 'Schooler', 60: 'Rare', 80: 'Deep Cut', 100: 'Krillion',
 }
