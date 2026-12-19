@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/fetch-prompts",
+      "schedule": "10 5 * * *"
+    },
+    {
+      "path": "/api/cron/fetch-prompts",
+      "schedule": "50 23 * * *"
+    }
+  ]
+}
