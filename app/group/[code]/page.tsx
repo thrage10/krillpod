@@ -187,7 +187,7 @@ function GroupPageInner() {
             disabled={creating}
             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold transition-colors"
           >
-            {creating ? 'creating...' : 'create room'}
+            {creating ? 'starting...' : 'start game'}
           </button>
         </div>
       ) : (
