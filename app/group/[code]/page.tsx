@@ -8,6 +8,7 @@ import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
 import { TIME_OPTIONS, nextDeadlineET, deadlineLabel } from '@/lib/deadline'
 import type { Group, Room } from '@/lib/types'
+import { TIER_POINTS } from '@/lib/types'
 
 function GroupPageInner() {
   const { code } = useParams<{ code: string }>()
@@ -15,6 +16,7 @@ function GroupPageInner() {
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<{ nickname: string }[]>([])
   const [rooms, setRooms] = useState<Room[]>([])
+  const [leaderboard, setLeaderboard] = useState<{ nickname: string; total: number; games: number }[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [mode, setMode] = useState<'async' | 'sync'>('async')
@@ -55,6 +57,32 @@ function GroupPageInner() {
       .limit(10)
 
     setRooms(roomRows ?? [])
+
+    // Build all-time leaderboard from revealed rooms
+    const revealedIds = (roomRows ?? [])
+      .filter((r: Room) => r.status === 'revealed')
+      .map((r: Room) => r.id)
+
+    if (revealedIds.length > 0) {
+      const { data: subs } = await supabase
+        .from('submissions')
+        .select('user_id, score, room_id, users(nickname)')
+        .in('room_id', revealedIds)
+
+      const totals: Record<string, { nickname: string; total: number; games: Set<string> }> = {}
+      ;(subs ?? []).forEach((s: any) => {
+        const uid = s.user_id
+        const pts = TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
+        if (!totals[uid]) totals[uid] = { nickname: s.users?.nickname ?? '?', total: 0, games: new Set() }
+        totals[uid].total += pts
+        totals[uid].games.add(s.room_id ?? '')
+      })
+      setLeaderboard(
+        Object.values(totals)
+          .map(({ nickname, total, games }) => ({ nickname, total, games: games.size }))
+          .sort((a, b) => b.total - a.total)
+      )
+    }
 
     const gameDate = getGameDate()
     const { data: prompt } = await supabase
@@ -165,6 +193,26 @@ function GroupPageInner() {
       ) : (
         <div className="bg-zinc-900 rounded-2xl p-4 mb-6">
           <p className="text-zinc-500 text-sm">today's prompts haven't been fetched yet. check back after 5am UTC.</p>
+        </div>
+      )}
+
+      {leaderboard.length > 0 && (
+        <div className="mb-6">
+          <p className="text-zinc-500 text-xs uppercase tracking-wider mb-2">leaderboard</p>
+          <div className="space-y-2">
+            {leaderboard.map(({ nickname, total, games }, i) => (
+              <div key={nickname} className={`bg-zinc-900 rounded-2xl px-4 py-3 flex items-center justify-between ${nickname === user?.id ? 'ring-1 ring-indigo-500' : ''}`}>
+                <div className="flex items-center gap-3">
+                  <span className="text-zinc-500 w-5 text-sm">{i + 1}</span>
+                  <div>
+                    <p className="font-medium leading-tight">{nickname}</p>
+                    <p className="text-zinc-500 text-xs">{games} game{games !== 1 ? 's' : ''}</p>
+                  </div>
+                </div>
+                <span className="text-lg font-bold text-indigo-400">{total} pts</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

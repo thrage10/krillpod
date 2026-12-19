@@ -44,6 +44,7 @@ function RoomPageInner() {
   const user = getLocalUser()
 
   const [room, setRoom] = useState<Room | null>(null)
+  const [groupCode, setGroupCode] = useState<string | null>(null)
   const [promptTexts, setPromptTexts] = useState<Record<string, string>>({})
   const [members, setMembers] = useState<RoomMember[]>([])
   const [submissions, setSubmissions] = useState<(Submission & { nickname: string })[]>([])
@@ -128,6 +129,15 @@ function RoomPageInner() {
         const map: Record<string, string> = {}
         ps?.forEach((p: { id: string; prompt_text: string }) => { map[p.id] = p.prompt_text })
         setPromptTexts(map)
+      }
+
+      if (r.group_id) {
+        const { data: g } = await supabase
+          .from('groups')
+          .select('invite_code')
+          .eq('id', r.group_id)
+          .single()
+        if (g) setGroupCode(g.invite_code)
       }
 
       if (cancelled) return
@@ -450,7 +460,7 @@ function RoomPageInner() {
         )
       })}
 
-      <button onClick={() => router.back()} className="w-full mt-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl py-3 font-semibold transition-colors">
+      <button onClick={() => groupCode ? router.push(`/group/${groupCode}`) : router.back()} className="w-full mt-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl py-3 font-semibold transition-colors">
         back to group
       </button>
     </main>
