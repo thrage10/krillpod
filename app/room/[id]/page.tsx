@@ -18,6 +18,22 @@ type PostgameRound = { round: number; promptText: string; userAnswer: string | n
 
 const TIER_ORDER = [10, 30, 60, 80, 100] as const
 
+const TIER_COLORS: Record<number, string> = {
+  10: '#4a7c59',
+  30: '#4de3ff',
+  60: '#ff4444',
+  80: '#b06aff',
+  100: '#ff5d8f',
+}
+
+const TIER_FLAVOR: Record<number, string> = {
+  10: 'Very common. Lots of players named this.',
+  30: 'A solid answer. Well done.',
+  60: 'Genuinely uncommon. Nice pull.',
+  80: 'Deep water. Few go this far.',
+  100: 'The abyss. Almost no one survives here.',
+}
+
 function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; userScores: (number | null)[] }) {
   const counts: Record<number, number> = { 10: 0, 30: 0, 60: 0, 80: 0, 100: 0 }
   allAnswers.flat().forEach(a => { counts[a.score] = (counts[a.score] ?? 0) + 1 })
@@ -101,6 +117,35 @@ function RoundDots({ total, current }: { total: number; current: number }) {
           }}
         />
       ))}
+    </div>
+  )
+}
+
+function DepthRuler({ depthM, maxDepthM }: { depthM: number; maxDepthM: number }) {
+  const H = 200
+  const markerY = maxDepthM > 0
+    ? Math.min(H - 10, Math.max(10, (depthM / maxDepthM) * H))
+    : 10
+  return (
+    <div style={{ width: '44px', flexShrink: 0, paddingTop: '2px' }}>
+      <svg width="44" height={H + 12} style={{ overflow: 'visible' }}>
+        <line x1="10" y1="0" x2="10" y2={H} stroke="#1b3050" strokeWidth="1" />
+        <line x1="6" y1="0" x2="14" y2="0" stroke="#1b3050" strokeWidth="1" />
+        <text x="16" y="8" fill="#7d93b870" fontSize="9" fontFamily="monospace">0m</text>
+        <line x1="6" y1={H} x2="14" y2={H} stroke="#1b3050" strokeWidth="1" />
+        <text x="16" y={H + 4} fill="#7d93b870" fontSize="9" fontFamily="monospace">
+          -{Math.round(maxDepthM / 1000)}km
+        </text>
+        {depthM > 0 && (
+          <>
+            <line x1="2" y1={markerY} x2="18" y2={markerY} stroke="#ff5d8f30" strokeWidth="1" strokeDasharray="2 2" />
+            <circle cx="10" cy={markerY} r="4" fill="#ff5d8f" style={{ filter: 'drop-shadow(0 0 5px #ff5d8f)' }} />
+            <text x="20" y={Math.max(markerY + 4, 12)} fill="#ff5d8f" fontSize="10" fontFamily="monospace" letterSpacing="0.06em">
+              YOU
+            </text>
+          </>
+        )}
+      </svg>
     </div>
   )
 }
@@ -624,7 +669,6 @@ function RoomPageInner() {
             {postgameData.length === 0 ? (
               <p className="kp-drift uppercase tracking-wider text-base">LOADING...</p>
             ) : postgameData.map((item) => {
-              const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
               const tierPts = TIER_POINTS[item.userScore ?? 0] ?? 0
               const tierLabel = TIER_LABELS[item.userScore ?? 0] ?? ''
               const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
@@ -787,177 +831,156 @@ function RoomPageInner() {
   // ── ACTIVE GAME ────────────────────────────────────────────────────────────
   if (room.status === 'active' || (room.mode === 'async' && !isGameComplete)) {
     const alreadySubmitted = !!roundResult
+    const roundScore = alreadySubmitted && roundResult.matched ? (roundResult.score ?? 0) : 0
+    const tierPts = TIER_POINTS[roundScore] ?? roundScore
+    const tierLabel = (TIER_LABELS[roundScore] ?? '').toUpperCase()
+    const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
+    const tierFlavor = TIER_FLAVOR[tierPts] ?? ''
+    const currentDepthM = myTotalScore * 10
+
     return (
       <main
         className={`flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`}
-        style={{ padding: '0', minHeight: '100dvh' }}
+        style={{ padding: 0, minHeight: '100dvh', position: 'relative' }}
       >
-        {/* HUD — sticky so it stays on screen when keyboard scrolls the page */}
+        {/* Ocean gradient background */}
         <div style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          padding: '6px 14px',
-          background: '#0b1526f0',
-          boxShadow: '0 0 0 1px #1b3050, inset 0 -1px #1b3050',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
+          position: 'fixed', inset: 0,
+          background: 'linear-gradient(to bottom, #0a1f3c 0%, #060e1f 55%, #050a14 100%)',
+          zIndex: 0, pointerEvents: 'none',
+        }} />
+
+        {/* HUD: DEPTH | dots + label | SCORE */}
+        <div style={{
+          position: 'sticky', top: 0, zIndex: 10,
+          display: 'grid', gridTemplateColumns: '1fr auto 1fr',
+          alignItems: 'center', gap: '8px',
+          padding: '8px 14px 6px',
+          background: '#050a14cc',
+          backdropFilter: 'blur(8px)',
+          borderBottom: '1px solid #1b3050',
+          boxShadow: '0 2px 12px #000c',
         }}>
-          <RoundDots total={totalRounds} current={localRound} />
-          <span className="kp-drift uppercase tracking-wider" style={{ fontSize: '15px', flex: 1, textAlign: 'center' }}>
-            {localRound}/{totalRounds}
-          </span>
-          {!alreadySubmitted ? (
-            <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
-          ) : (
-            <TierBadge score={roundResult.score ?? 0} size={0.85} />
-          )}
+          <div style={{ lineHeight: 1 }}>
+            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>DEPTH</div>
+            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#4de3ff', textShadow: '0 0 10px #4de3ff50', lineHeight: 1 }}>
+              {currentDepthM.toLocaleString()}m
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+            <RoundDots total={totalRounds} current={localRound} />
+            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+              PROMPT {localRound} OF {totalRounds}
+            </div>
+          </div>
+          <div style={{ lineHeight: 1, textAlign: 'right' }}>
+            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>SCORE</div>
+            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#ff5d8f', textShadow: '0 0 10px #ff5d8f50', lineHeight: 1 }}>
+              {myTotalScore}
+            </div>
+          </div>
         </div>
 
-        {/* Prompt / Result */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '12px 16px', minHeight: '90px' }}>
-          {!alreadySubmitted ? (
-            currentPromptText ? (
-              <div className="kp-prompt-float" style={{ padding: '14px 16px', textAlign: 'center', width: '100%' }}>
-                <h2 style={{
-                  fontFamily: 'var(--font-vt323), monospace',
-                  fontSize: 'clamp(22px, 5.5vw, 32px)',
-                  color: '#e8f1ff',
-                  textAlign: 'center',
-                  lineHeight: 1.25,
-                  letterSpacing: '0.03em',
-                  textTransform: 'uppercase',
-                }}>
-                  {currentPromptText}
-                </h2>
-              </div>
+        {/* Content area: prompt/result card + depth ruler */}
+        <div style={{ flex: 1, zIndex: 1, position: 'relative', display: 'flex', alignItems: 'flex-start', padding: '16px 0 16px 16px' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, paddingRight: '8px' }}>
+            {!alreadySubmitted ? (
+              currentPromptText ? (
+                <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 2px #1b3050, 0 8px 40px #000c', padding: '18px 18px 14px' }}>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>
+                    PROMPT {localRound} OF {totalRounds}
+                  </div>
+                  <h2 style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: 'clamp(26px, 6.5vw, 36px)', color: '#e8f1ff', lineHeight: 1.2, letterSpacing: '0.03em', textTransform: 'uppercase', marginBottom: '12px' }}>
+                    {currentPromptText}
+                  </h2>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                    ▼ rarer answers sink deeper ▼
+                  </div>
+                </div>
+              ) : (
+                <div style={{ height: '100px', background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }} />
+              )
             ) : (
-              <div style={{ height: '32px', width: '75%', background: '#101d33' }} />
-            )
-          ) : (
-            <div style={{ width: '100%', maxWidth: '380px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {/* Your result */}
-              <div style={{
-                background: '#101d33ed',
-                boxShadow: roundResult.matched
-                  ? '0 0 0 2px #4de3ff40, 0 0 40px #0009, inset 0 0 20px #050a1480'
-                  : '0 0 0 1px #1b3050, inset 0 0 20px #050a1480',
-                padding: '12px 18px',
-                textAlign: 'center',
-              }}>
+              <>
                 {roundResult.matched ? (
-                  <>
-                    <p style={{
-                      fontFamily: 'var(--font-vt323), monospace',
-                      fontSize: '24px',
-                      color: '#e8f1ff',
-                      letterSpacing: '0.06em',
-                      textTransform: 'uppercase',
-                      marginBottom: '4px',
-                    }}>
-                      {roundResult.matchedAnswer}
-                    </p>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
-                      <TierBadge score={roundResult.score ?? 0} size={1.2} />
+                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '20px 18px 16px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
+                      <TierBadge score={roundScore} size={2.5} iconOnly />
                     </div>
-                    {!roundResult.exact && (
-                      <p style={{ color: '#7d93b8', fontSize: '14px', marginTop: '4px', letterSpacing: '0.04em' }}>
-                        MATCHED VIA FUZZY
-                      </p>
-                    )}
-                  </>
-                ) : answer === '—' ? (
-                  <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                    TIME'S UP
-                  </p>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '52px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '8px' }}>
+                      {tierLabel}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '8px' }}>
+                      "{roundResult.matchedAnswer}"
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                      +{tierPts} PTS · sink {tierPts * 10}m
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                      {tierFlavor}
+                    </div>
+                  </div>
                 ) : (
-                  <>
-                    <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '2px' }}>
-                      NO MATCH
-                    </p>
-                    <p style={{ color: '#1b3050', fontSize: '15px', letterSpacing: '0.04em' }}>"{answer}"</p>
-                  </>
+                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '24px 18px', textAlign: 'center' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '36px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                      {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#1b3050', letterSpacing: '0.04em' }}>
+                      0 pts · 0m depth
+                    </div>
+                  </div>
                 )}
-              </div>
 
-              {/* Round leaderboard */}
-              {roundLeaderboard.length > 0 && (
-                <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }}>
-                  <p style={{
-                    fontFamily: 'var(--font-vt323), monospace',
-                    fontSize: '13px',
-                    color: '#7d93b8',
-                    letterSpacing: '0.12em',
-                    textTransform: 'uppercase',
-                    padding: '6px 12px 4px',
-                    borderBottom: '1px solid #1b3050',
-                  }}>
-                    THIS STAGE
-                  </p>
-                  {roundLeaderboard.map((entry, i) => {
-                    const tierColors: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
-                    const tierColor = entry.score != null ? (tierColors[entry.score] ?? '#7d93b8') : '#1b3050'
-                    return (
-                      <div
-                        key={i}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '5px 12px 4px',
-                          borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none',
-                        }}
-                      >
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
-                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', flexShrink: 0 }}>
-                            {entry.nickname.toUpperCase()}
-                          </span>
-                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {entry.answer.toUpperCase()}
+                {roundLeaderboard.length > 0 && (
+                  <div style={{ background: '#080f1e', boxShadow: '0 0 0 1px #1b3050' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
+                      THIS STAGE
+                    </div>
+                    {roundLeaderboard.map((entry, i) => {
+                      const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
+                      return (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
+                          </div>
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
+                            {entry.score != null ? `+${entry.score}` : '—'}
                           </span>
                         </div>
-                        <span style={{
-                          fontFamily: 'var(--font-vt323), monospace',
-                          fontSize: '17px',
-                          color: tierColor,
-                          textShadow: entry.score != null ? `0 0 8px ${tierColor}60` : 'none',
-                          flexShrink: 0,
-                          marginLeft: '8px',
-                        }}>
-                          {entry.score != null ? `+${entry.score}` : '—'}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                      )
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <DepthRuler depthM={currentDepthM} maxDepthM={totalRounds * 1000} />
         </div>
 
-        {/* Input / Next button dock */}
-        <div style={{ padding: '8px 16px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', borderTop: '1px solid #1b3050', flexShrink: 0, background: '#050a14' }}>
+        {/* Bottom dock */}
+        <div style={{
+          position: 'sticky', bottom: 0, zIndex: 10,
+          padding: '10px 14px',
+          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
+          background: '#050a14cc',
+          backdropFilter: 'blur(8px)',
+          borderTop: '1px solid #1b3050',
+          boxShadow: '0 -4px 20px #000c',
+        }}>
           {!alreadySubmitted ? (
             fuzzyPending ? (
-              <div className="flex flex-col gap-3">
-                <p style={{
-                  fontFamily: 'var(--font-vt323), monospace',
-                  fontSize: '20px',
-                  color: '#e8f1ff',
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  textAlign: 'center',
-                }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
                   DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
-                </p>
-                <div className="flex gap-2">
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     className="kp-btn-cyan"
                     style={{ flex: 1 }}
                     autoFocus
                     onClick={async () => {
-                      // Re-submit with the corrected answer to get the real tier from Krillion
                       const corrected = fuzzyPending.matchedAnswer
                       setFuzzyPending(null)
                       submittingRef.current = true
@@ -991,71 +1014,50 @@ function RoomPageInner() {
                     YES
                   </button>
                   <button
-                    style={{
-                      flex: 1,
-                      fontFamily: 'var(--font-vt323), monospace',
-                      fontSize: '22px',
-                      letterSpacing: '0.08em',
-                      textTransform: 'uppercase',
-                      background: 'transparent',
-                      border: '2px solid #ff5d8f',
-                      color: '#ff5d8f',
-                      cursor: 'pointer',
-                      padding: '10px',
-                    }}
-                    onClick={() => {
-                      setFuzzyPending(null)
-                      setSubmitting(false)
-                      submittingRef.current = false
-                    }}
+                    style={{ flex: 1, fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', letterSpacing: '0.08em', textTransform: 'uppercase', background: 'transparent', border: '2px solid #ff5d8f', color: '#ff5d8f', cursor: 'pointer', padding: '10px' }}
+                    onClick={() => { setFuzzyPending(null); setSubmitting(false); submittingRef.current = false }}
                   >
                     NO, RETRY
                   </button>
                 </div>
               </div>
             ) : (
-            <div className="flex flex-col gap-3">
-              {noMatchText && (
-                <p style={{
-                  fontFamily: 'var(--font-vt323), monospace',
-                  fontSize: '17px',
-                  color: '#ff5d8f',
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  textAlign: 'center',
-                }}>
-                  NO MATCH FOR "{noMatchText}" — TRY AGAIN
-                </p>
-              )}
-              <input
-                ref={inputRef}
-                className="kp-input"
-                placeholder="YOUR ANSWER..."
-                value={answer}
-                onChange={(e) => {
-                  setAnswer(e.target.value)
-                  answerRef.current = e.target.value
-                  if (noMatchText) setNoMatchText(null)
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                disabled={submitting}
-                autoFocus
-              />
-              <button
-                className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
-                onClick={handleSubmit}
-                disabled={!answer.trim() || submitting}
-              >
-                {submitting ? 'CHECKING...' : 'DIVE'}
-              </button>
-            </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {noMatchText && (
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
+                    NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+                  <input
+                    ref={inputRef}
+                    className="kp-input"
+                    placeholder="type one answer..."
+                    value={answer}
+                    onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value; if (noMatchText) setNoMatchText(null) }}
+                    onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                    disabled={submitting}
+                    autoFocus
+                    style={{ flex: 1, width: 'auto', margin: 0, fontSize: '20px', padding: '8px 12px 6px' }}
+                  />
+                  <button
+                    className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
+                    onClick={handleSubmit}
+                    disabled={!answer.trim() || submitting}
+                    style={{ width: 'auto', flexShrink: 0, padding: '8px 18px 6px', fontSize: '20px' }}
+                  >
+                    {submitting ? '...' : 'DIVE'}
+                  </button>
+                </div>
+              </div>
             )
           ) : !isLastRound ? (
             <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
-              DESCEND
+              ▼ DESCEND ▼
             </button>
           ) : (
-            <div className="text-center py-2">
+            <div style={{ textAlign: 'center', padding: '8px 0' }}>
               <p className="kp-drift uppercase tracking-wider text-lg">
                 {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
               </p>

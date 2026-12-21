@@ -73,29 +73,36 @@ function GroupPageInner() {
 
     setRooms(roomRows ?? [])
 
-    const revealedIds = (roomRows ?? [])
-      .filter((r: Room) => r.status === 'revealed')
-      .map((r: Room) => r.id)
+    // All revealed rooms globally (cross-group: member may have played from a different group's room)
+    if (memberUserIds.length > 0) {
+      const { data: allRevealedRooms } = await supabase
+        .from('rooms')
+        .select('id')
+        .eq('status', 'revealed')
 
-    if (revealedIds.length > 0) {
-      const { data: subs } = await supabase
-        .from('submissions')
-        .select('user_id, score, room_id, users(nickname)')
-        .in('room_id', revealedIds)
+      const allRevealedIds = (allRevealedRooms ?? []).map((r: any) => r.id as string)
 
-      const totals: Record<string, { nickname: string; total: number; games: Set<string> }> = {}
-      ;(subs ?? []).forEach((s: any) => {
-        const uid = s.user_id
-        const pts = TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
-        if (!totals[uid]) totals[uid] = { nickname: s.users?.nickname ?? '?', total: 0, games: new Set() }
-        totals[uid].total += pts
-        totals[uid].games.add(s.room_id ?? '')
-      })
-      setLeaderboard(
-        Object.values(totals)
-          .map(({ nickname, total, games }) => ({ nickname, total, games: games.size }))
-          .sort((a, b) => b.total - a.total)
-      )
+      if (allRevealedIds.length > 0) {
+        const { data: subs } = await supabase
+          .from('submissions')
+          .select('user_id, score, room_id, users(nickname)')
+          .in('user_id', memberUserIds)
+          .in('room_id', allRevealedIds)
+
+        const totals: Record<string, { nickname: string; total: number; games: Set<string> }> = {}
+        ;(subs ?? []).forEach((s: any) => {
+          const uid = s.user_id
+          const pts = TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
+          if (!totals[uid]) totals[uid] = { nickname: s.users?.nickname ?? '?', total: 0, games: new Set() }
+          totals[uid].total += pts
+          totals[uid].games.add(s.room_id ?? '')
+        })
+        setLeaderboard(
+          Object.values(totals)
+            .map(({ nickname, total, games }) => ({ nickname, total, games: games.size }))
+            .sort((a, b) => b.total - a.total)
+        )
+      }
     }
 
     const gameDate = getGameDate()
