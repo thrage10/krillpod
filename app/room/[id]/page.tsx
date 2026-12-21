@@ -54,16 +54,16 @@ function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; user
 }
 
 function SonarTimer({ secondsLeft, total }: { secondsLeft: number; total: number }) {
-  const r = 24
+  const r = 19
   const circ = 2 * Math.PI * r
   const dash = Math.max(0, secondsLeft / total) * circ
   const urgent = secondsLeft <= 5
   return (
-    <div style={{ position: 'relative', width: '64px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <svg style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} width="64" height="64">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="#1b3050" strokeWidth="3" />
+    <div style={{ position: 'relative', width: '50px', height: '50px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <svg style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} width="50" height="50">
+        <circle cx="25" cy="25" r={r} fill="none" stroke="#1b3050" strokeWidth="3" />
         <circle
-          cx="32" cy="32" r={r} fill="none"
+          cx="25" cy="25" r={r} fill="none"
           stroke={urgent ? '#ff5d8f' : '#4de3ff'}
           strokeWidth="3"
           strokeDasharray={`${dash} ${circ}`}
@@ -75,7 +75,7 @@ function SonarTimer({ secondsLeft, total }: { secondsLeft: number; total: number
         />
       </svg>
       <span style={{
-        fontSize: '22px',
+        fontSize: '19px',
         fontFamily: 'var(--font-vt323), monospace',
         color: urgent ? '#ff5d8f' : '#4de3ff',
         textShadow: urgent ? '0 0 10px #ff5d8f80' : '0 0 10px #4de3ff80',
@@ -788,15 +788,19 @@ function RoomPageInner() {
   if (room.status === 'active' || (room.mode === 'async' && !isGameComplete)) {
     const alreadySubmitted = !!roundResult
     return (
-      <main className={`min-h-screen flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`} style={{ padding: '0' }}>
+      <main
+        className={`flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`}
+        style={{ height: '100dvh', padding: '0', overflow: 'hidden' }}
+      >
         {/* HUD */}
         <div style={{
-          padding: '16px 20px 12px',
+          padding: '8px 16px 6px',
           background: 'linear-gradient(#101d33eb, #0b1526eb)',
           boxShadow: '0 0 0 1px #1b3050, inset 0 -1px #1b3050',
+          flexShrink: 0,
         }}>
-          <div className="flex items-center justify-between mb-3">
-            <span className="kp-drift uppercase tracking-wider text-lg">
+          <div className="flex items-center justify-between mb-1">
+            <span className="kp-drift uppercase tracking-wider" style={{ fontSize: '16px' }}>
               PROMPT {localRound}/{totalRounds}
             </span>
             {!alreadySubmitted ? (
@@ -811,16 +815,16 @@ function RoomPageInner() {
         </div>
 
         {/* Prompt / Result */}
-        <div className="flex-1 flex items-center justify-center px-6 py-8">
+        <div style={{ flex: '1 1 0', overflow: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px 16px' }}>
           {!alreadySubmitted ? (
             currentPromptText ? (
-              <div className="kp-prompt-float" style={{ padding: '20px', textAlign: 'center', width: '100%' }}>
+              <div className="kp-prompt-float" style={{ padding: '14px 16px', textAlign: 'center', width: '100%' }}>
                 <h2 style={{
                   fontFamily: 'var(--font-vt323), monospace',
-                  fontSize: 'clamp(26px, 6vw, 36px)',
+                  fontSize: 'clamp(22px, 5.5vw, 32px)',
                   color: '#e8f1ff',
                   textAlign: 'center',
-                  lineHeight: 1.3,
+                  lineHeight: 1.25,
                   letterSpacing: '0.03em',
                   textTransform: 'uppercase',
                 }}>
@@ -828,50 +832,50 @@ function RoomPageInner() {
                 </h2>
               </div>
             ) : (
-              <div style={{ height: '36px', width: '75%', background: '#101d33' }} />
+              <div style={{ height: '32px', width: '75%', background: '#101d33' }} />
             )
           ) : (
-            <div style={{ width: '100%', maxWidth: '380px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ width: '100%', maxWidth: '380px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {/* Your result */}
               <div style={{
                 background: '#101d33ed',
                 boxShadow: roundResult.matched
                   ? '0 0 0 2px #4de3ff40, 0 0 40px #0009, inset 0 0 20px #050a1480'
                   : '0 0 0 1px #1b3050, inset 0 0 20px #050a1480',
-                padding: '20px 24px',
+                padding: '12px 18px',
                 textAlign: 'center',
               }}>
                 {roundResult.matched ? (
                   <>
                     <p style={{
                       fontFamily: 'var(--font-vt323), monospace',
-                      fontSize: '26px',
+                      fontSize: '24px',
                       color: '#e8f1ff',
                       letterSpacing: '0.06em',
                       textTransform: 'uppercase',
-                      marginBottom: '6px',
+                      marginBottom: '4px',
                     }}>
                       {roundResult.matchedAnswer}
                     </p>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
-                      <TierBadge score={roundResult.score ?? 0} size={1.4} />
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '6px' }}>
+                      <TierBadge score={roundResult.score ?? 0} size={1.2} />
                     </div>
                     {!roundResult.exact && (
-                      <p style={{ color: '#7d93b8', fontSize: '15px', marginTop: '6px', letterSpacing: '0.04em' }}>
+                      <p style={{ color: '#7d93b8', fontSize: '14px', marginTop: '4px', letterSpacing: '0.04em' }}>
                         MATCHED VIA FUZZY
                       </p>
                     )}
                   </>
                 ) : answer === '—' ? (
-                  <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                  <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
                     TIME'S UP
                   </p>
                 ) : (
                   <>
-                    <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '2px' }}>
                       NO MATCH
                     </p>
-                    <p style={{ color: '#1b3050', fontSize: '17px', letterSpacing: '0.04em' }}>"{answer}"</p>
+                    <p style={{ color: '#1b3050', fontSize: '15px', letterSpacing: '0.04em' }}>"{answer}"</p>
                   </>
                 )}
               </div>
@@ -881,11 +885,11 @@ function RoomPageInner() {
                 <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }}>
                   <p style={{
                     fontFamily: 'var(--font-vt323), monospace',
-                    fontSize: '15px',
+                    fontSize: '13px',
                     color: '#7d93b8',
                     letterSpacing: '0.12em',
                     textTransform: 'uppercase',
-                    padding: '8px 12px 6px',
+                    padding: '6px 12px 4px',
                     borderBottom: '1px solid #1b3050',
                   }}>
                     THIS STAGE
@@ -900,21 +904,21 @@ function RoomPageInner() {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          padding: '7px 12px 5px',
+                          padding: '5px 12px 4px',
                           borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none',
                         }}
                       >
-                        <div style={{ display: 'flex', gap: '10px', alignItems: 'baseline', minWidth: 0 }}>
-                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: '#7d93b8', flexShrink: 0 }}>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', flexShrink: 0 }}>
                             {entry.nickname.toUpperCase()}
                           </span>
-                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {entry.answer.toUpperCase()}
                           </span>
                         </div>
                         <span style={{
                           fontFamily: 'var(--font-vt323), monospace',
-                          fontSize: '19px',
+                          fontSize: '17px',
                           color: tierColor,
                           textShadow: entry.score != null ? `0 0 8px ${tierColor}60` : 'none',
                           flexShrink: 0,
@@ -932,7 +936,7 @@ function RoomPageInner() {
         </div>
 
         {/* Input / Next button dock */}
-        <div style={{ padding: '12px 20px 32px', borderTop: '1px solid #1b3050' }}>
+        <div style={{ padding: '8px 16px', paddingBottom: 'max(12px, env(safe-area-inset-bottom))', borderTop: '1px solid #1b3050', flexShrink: 0, background: '#050a14' }}>
           {!alreadySubmitted ? (
             fuzzyPending ? (
               <div className="flex flex-col gap-3">
