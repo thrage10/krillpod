@@ -790,32 +790,33 @@ function RoomPageInner() {
     return (
       <main
         className={`flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`}
-        style={{ height: '100dvh', padding: '0', overflow: 'hidden' }}
+        style={{ padding: '0', minHeight: '100dvh' }}
       >
-        {/* HUD */}
+        {/* HUD — sticky so it stays on screen when keyboard scrolls the page */}
         <div style={{
-          padding: '8px 16px 6px',
-          background: 'linear-gradient(#101d33eb, #0b1526eb)',
+          position: 'sticky',
+          top: 0,
+          zIndex: 10,
+          padding: '6px 14px',
+          background: '#0b1526f0',
           boxShadow: '0 0 0 1px #1b3050, inset 0 -1px #1b3050',
-          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
         }}>
-          <div className="flex items-center justify-between mb-1">
-            <span className="kp-drift uppercase tracking-wider" style={{ fontSize: '16px' }}>
-              PROMPT {localRound}/{totalRounds}
-            </span>
-            {!alreadySubmitted ? (
-              <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
-            ) : (
-              <TierBadge score={roundResult.score ?? 0} size={0.85} />
-            )}
-          </div>
-          <div className="flex justify-center">
-            <RoundDots total={totalRounds} current={localRound} />
-          </div>
+          <RoundDots total={totalRounds} current={localRound} />
+          <span className="kp-drift uppercase tracking-wider" style={{ fontSize: '15px', flex: 1, textAlign: 'center' }}>
+            {localRound}/{totalRounds}
+          </span>
+          {!alreadySubmitted ? (
+            <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+          ) : (
+            <TierBadge score={roundResult.score ?? 0} size={0.85} />
+          )}
         </div>
 
         {/* Prompt / Result */}
-        <div style={{ flex: '1 1 0', overflow: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '10px 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '12px 16px', minHeight: '90px' }}>
           {!alreadySubmitted ? (
             currentPromptText ? (
               <div className="kp-prompt-float" style={{ padding: '14px 16px', textAlign: 'center', width: '100%' }}>
