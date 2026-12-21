@@ -73,21 +73,24 @@ function GroupPageInner() {
 
     setRooms(roomRows ?? [])
 
-    // All revealed rooms globally (cross-group: member may have played from a different group's room)
+    const gameDate = getGameDate()
+
+    // Today's revealed rooms across all groups (cross-group: member may have played from a different group's room)
     if (memberUserIds.length > 0) {
-      const { data: allRevealedRooms } = await supabase
+      const { data: todayRevealedRooms } = await supabase
         .from('rooms')
         .select('id')
+        .eq('prompt_date', gameDate)
         .eq('status', 'revealed')
 
-      const allRevealedIds = (allRevealedRooms ?? []).map((r: any) => r.id as string)
+      const todayRevealedIds = (todayRevealedRooms ?? []).map((r: any) => r.id as string)
 
-      if (allRevealedIds.length > 0) {
+      if (todayRevealedIds.length > 0) {
         const { data: subs } = await supabase
           .from('submissions')
           .select('user_id, score, room_id, users(nickname)')
           .in('user_id', memberUserIds)
-          .in('room_id', allRevealedIds)
+          .in('room_id', todayRevealedIds)
 
         const totals: Record<string, { nickname: string; total: number; games: Set<string> }> = {}
         ;(subs ?? []).forEach((s: any) => {
@@ -104,8 +107,6 @@ function GroupPageInner() {
         )
       }
     }
-
-    const gameDate = getGameDate()
 
     // Today's prompts (canonical — same for everyone)
     const { data: todayPrompts } = await supabase
