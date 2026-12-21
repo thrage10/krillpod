@@ -108,59 +108,89 @@ function GroupsPageInner() {
         </button>
       </div>
 
-      {groups.length === 0 ? (
-        <div className="kp-panel p-5 mb-6">
-          <p className="kp-drift uppercase tracking-wider text-lg">
-            YOU'RE NOT IN ANY GROUPS YET.
-          </p>
+      {groups.length > 0 ? (
+        <div style={{ border: '2px solid #ff4444', boxShadow: '0 0 20px #ff444420', padding: '14px', marginBottom: '24px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#ff4444', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
+          <div className="flex flex-col gap-3">
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                onClick={() => router.push(`/group/${g.invite_code}`)}
+                className="flex items-center justify-between px-5 py-4 text-left"
+                style={{
+                  background: '#ff5d8f',
+                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
+                  fontFamily: 'var(--font-vt323), monospace',
+                  border: 'none',
+                  cursor: 'pointer',
+                  width: '100%',
+                  color: '#050a14',
+                }}
+              >
+                <span className="tracking-wider text-2xl uppercase font-bold">{g.name}</span>
+              </button>
+            ))}
+          </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 mb-8">
-          {groups.map((g) => (
-            <button
-              key={g.id}
-              onClick={() => router.push(`/group/${g.invite_code}`)}
-              className="flex items-center justify-between px-5 py-4 text-left"
-              style={{
-                background: '#ff5d8f',
-                boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
-                fontFamily: 'var(--font-vt323), monospace',
-                border: 'none',
-                cursor: 'pointer',
-                width: '100%',
-                color: '#050a14',
-              }}
-            >
-              <span className="tracking-wider text-2xl uppercase font-bold">{g.name}</span>
-            </button>
-          ))}
+        <div className="kp-panel p-5 mb-6">
+          <p className="kp-drift uppercase tracking-wider text-lg">YOU'RE NOT IN ANY GROUPS YET.</p>
         </div>
       )}
 
       <div className="flex flex-col gap-3">
-        <button className="kp-btn-cyan" onClick={() => router.push('/group/new')}>
-          CREATE A GROUP
-        </button>
-        <div className="flex gap-2">
-          <input
-            className="kp-input"
-            placeholder="GROUP NAME"
-            value={groupName}
-            onChange={(e) => { setGroupName(e.target.value); setJoinError('') }}
-            onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
-          />
-          <button
-            className="kp-btn-cyan kp-btn-auto"
-            onClick={handleJoin}
-            disabled={!groupName.trim() || joining}
-            style={{ width: 'auto', flexShrink: 0 }}
-          >
-            {joining ? '...' : 'JOIN'}
-          </button>
+        {/* JOIN — neon blue */}
+        <div style={{ border: '2px solid #4de3ff', boxShadow: '0 0 20px #4de3ff20', padding: '14px 14px 12px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '8px' }}>
+            JOIN AN EXISTING GROUP
+          </p>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <input
+              className="kp-input"
+              placeholder="GROUP NAME"
+              value={groupName}
+              onChange={(e) => { setGroupName(e.target.value); setJoinError('') }}
+              onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <button
+              onClick={handleJoin}
+              disabled={!groupName.trim() || joining}
+              style={{
+                background: '#4de3ff',
+                color: '#050a14',
+                fontFamily: 'var(--font-vt323), monospace',
+                fontSize: '20px',
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+                border: 'none',
+                cursor: !groupName.trim() || joining ? 'default' : 'pointer',
+                padding: '8px 18px',
+                boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #0d4d66, 0 0 12px #4de3ff60',
+                flexShrink: 0,
+                opacity: !groupName.trim() || joining ? 0.4 : 1,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {joining ? '...' : 'JOIN'}
+            </button>
+          </div>
+          {joinError && (
+            <p className="kp-pink tracking-wider text-lg" style={{ marginTop: '8px', textAlign: 'center' }}>{joinError.toUpperCase()}</p>
+          )}
         </div>
-        {joinError && (
-          <p className="kp-pink text-center tracking-wider text-lg">{joinError.toUpperCase()}</p>
-        )}
+
+        {/* OR divider */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ flex: 1, height: '1px', background: '#1b3050' }} />
+          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: '#7d93b8', letterSpacing: '0.14em' }}>OR</span>
+          <div style={{ flex: 1, height: '1px', background: '#1b3050' }} />
+        </div>
+
+        {/* CREATE */}
+        <button className="kp-btn-purple" onClick={() => router.push('/group/new')}>
+          CREATE A NEW GROUP
+        </button>
       </div>
     </main>
   )

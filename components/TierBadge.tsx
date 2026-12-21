@@ -8,90 +8,172 @@ const TIER_COLORS: Record<number, string> = {
   100: '#ff5d8f',
 }
 
-// 8×8 pixel grids. '#' = filled, '.' = transparent
+// Per-icon color palettes. '#' always uses tier color; other chars use these; '.' = transparent.
+const ICON_PALETTES: Partial<Record<number, Record<string, string>>> = {
+  // Plankton — teal flagella, cyan body rim, green interior, orange center, dark eye
+  10: {
+    T: '#1a9090', // teal flagella / tail
+    C: '#7dd8d8', // light cyan body rim
+    e: '#0d1a2e', // dark navy eye
+    g: '#1e8040', // dark green body fill
+    G: '#7ec830', // bright green spot
+    Y: '#c8e030', // yellow-green
+    o: '#ff9900', // orange center
+  },
+  // Rare — lobster: dark red accents, orange inside claws
+  60: {
+    D: '#880000', // dark red (antennae, claw joints)
+    o: '#ff8800', // orange (claw interior)
+  },
+  // Deep Cut — anglerfish: dark purple, lavender highlights, yellow lure, teal glow, dark eye
+  80: {
+    D: '#4a1a7a', // dark purple (teeth)
+    L: '#d8aaff', // lavender highlight (fins, belly)
+    e: '#0d0d20', // very dark (eye)
+    Y: '#ffdd00', // yellow lure tip
+    G: '#55ffcc', // teal lure glow
+  },
+  // Krillion — gold nautilus: all custom gold tones, no tier pink used
+  100: {
+    G: '#ffd700', // gold
+    g: '#a07000', // dark gold
+    L: '#fff5a0', // light gold
+    D: '#1a1000', // very dark brown
+    o: '#ffaa55', // flesh / body opening
+    e: '#0d0d0d', // dark eye
+  },
+}
+
+// 16×16 pixel grids
 const ICONS: Record<number, string[]> = {
-  // Plankton: round cell organism
+  // Plankton: flagellum top-left → oval body → dual tails bottom-right
   10: [
-    '..####..',
-    '.######.',
-    '########',
-    '###..###',
-    '###..###',
-    '########',
-    '.######.',
-    '..####..',
+    'T...............',
+    '.T..............',
+    '..TT............',
+    '....T...........',
+    '.....CCCC.......',
+    '....eCgGgC......',
+    '....CGYoGC......',
+    '....CGgGCC......',
+    '.....CCCC.......',
+    '.......T.T......',
+    '........T..T....',
+    '........T...T...',
+    '........T....T..',
+    '........T.......',
+    '................',
+    '................',
   ],
-  // Schooler: fish facing right
+  // Schooler: 3 fish facing right, staggered school formation
   30: [
-    '.......#',
-    '.....###',
-    '.#######',
-    '########',
-    '.#######',
-    '.....###',
-    '.......#',
-    '........',
+    '##.####.........',
+    '#######.........',
+    '##.####.........',
+    '................',
+    '.....##.####....',
+    '.....#######....',
+    '.....##.####....',
+    '................',
+    '##.####.........',
+    '#######.........',
+    '##.####.........',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
   ],
-  // Rare: diamond / gem
+  // Rare: lobster top-down — antennae, spread claws with pincers, oval carapace, walking legs, elongated segmented tail
   60: [
-    '...##...',
-    '..####..',
-    '.######.',
-    '########',
-    '.######.',
-    '..####..',
-    '...##...',
-    '........',
+    '.....#....#.....',
+    '......#..#......',
+    '..###......###..',
+    '.####......####.',
+    '#####......#####',
+    '##.##......##.##',
+    '###.########.###',
+    '....########....',
+    '...##########...',
+    '..############..',
+    '..############..',
+    '...##########...',
+    '....########....',
+    '..#.########.#..',
+    '.##..######..##.',
+    '##...######...##',
+    '#....######....#',
+    '....########....',
+    '.....######.....',
+    '.....######.....',
+    '......####......',
+    '....#.####.#....',
   ],
-  // Deep Cut: crown shape
+  // Deep Cut: anglerfish — glowing lure, round body, big toothed jaw
   80: [
-    '.#.#.#..',
-    '.######.',
-    '########',
-    '########',
-    '########',
-    '########',
-    '.######.',
-    '........',
+    '.......Y........',
+    '.......G........',
+    '........L.......',
+    '.........L......',
+    '..LLL####L......',
+    '.L#########L....',
+    'L##e#######L....',
+    'L###########L...',
+    'DDD####DDD##L...',
+    'D.D.D.D.D.D.L...',
+    '.L###########...',
+    '..L#########L...',
+    '...LLL###LLL....',
+    '................',
+    '................',
+    '................',
   ],
-  // Krillion: krill silhouette (antennae + curved body)
+  // Krillion: gold nautilus shell with spiral chambers and body opening
   100: [
-    '#.......',
-    '####....',
-    '.######.',
-    '.#######',
-    '..#####.',
-    '...###..',
-    '....#...',
-    '........',
+    '..LGGGGgL.......',
+    '.LGgDDDgGL......',
+    'LGgDgggDgGL.....',
+    'GgDgGLLgDgG.....',
+    'GgDgLL.oDgG.....',
+    'GgDgoeegDgG.....',
+    'GgDgLL.oDgG.....',
+    'GgDgGLLgDgG.....',
+    'LGgDgggDgGL.....',
+    '.LGgDDDgGL......',
+    '..LGGGGgL.......',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
   ],
+}
+
+const ICON_DISPLAY_SCALE: Partial<Record<number, number>> = {
+  60: 0.75, // lobster grid is tall; scale down so it matches other icons visually
 }
 
 function PixelIcon({ pts, size }: { pts: number; size: number }) {
   const P = Math.round(size * 3)
   const grid = ICONS[pts] ?? ICONS[10]
-  const color = TIER_COLORS[pts] ?? '#4a7c59'
-  const dim = 8 * P
+  const tierColor = TIER_COLORS[pts] ?? '#4a7c59'
+  const palette = ICON_PALETTES[pts]
+  const cols = grid[0]?.length ?? 16
+  const rows = grid.length
+  const scale = ICON_DISPLAY_SCALE[pts] ?? 1
   return (
     <svg
-      width={dim}
-      height={dim}
-      viewBox={`0 0 ${dim} ${dim}`}
+      width={Math.round(cols * P * scale)}
+      height={Math.round(rows * P * scale)}
+      viewBox={`0 0 ${cols * P} ${rows * P}`}
       style={{ display: 'block', imageRendering: 'pixelated', flexShrink: 0 }}
     >
       {grid.map((row, y) =>
-        row.split('').map((cell, x) =>
-          cell === '#' ? (
-            <rect
-              key={`${x}-${y}`}
-              x={x * P}
-              y={y * P}
-              width={P}
-              height={P}
-              fill={color}
-            />
-          ) : null
-        )
+        row.split('').map((cell, x) => {
+          if (cell === '.') return null
+          const fill = cell === '#' ? tierColor : (palette?.[cell] ?? tierColor)
+          return <rect key={`${x}-${y}`} x={x * P} y={y * P} width={P} height={P} fill={fill} />
+        })
       )}
     </svg>
   )

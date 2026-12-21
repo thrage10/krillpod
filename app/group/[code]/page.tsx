@@ -8,10 +8,12 @@ import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
 import type { Group, Room } from '@/lib/types'
 import { TIER_POINTS, TIER_LABELS } from '@/lib/types'
+import KrillLogo from '@/components/KrillLogo'
 
 type TodayPlayer = {
   nickname: string
   total: number
+  roomId: string | null
   rounds: { promptText: string; answer: string | null; score: number | null }[]
 }
 
@@ -28,6 +30,7 @@ function GroupPageInner() {
   const [todayRoom, setTodayRoom] = useState<Room | null>(null)
   const [hasPlayedToday, setHasPlayedToday] = useState(false)
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
+  const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
 
   const user = getLocalUser()
 
@@ -106,6 +109,52 @@ function GroupPageInner() {
             .sort((a, b) => b.total - a.total)
         )
       }
+
+      // Lifetime logbook
+      const { data: allRevealedRooms } = await supabase
+        .from('rooms')
+        .select('id, prompt_date')
+        .eq('status', 'revealed')
+
+      const allRevealedRoomIds = (allRevealedRooms ?? []).map((r: any) => r.id as string)
+      const roomDateMap: Record<string, string> = {}
+      for (const r of (allRevealedRooms ?? []) as any[]) {
+        roomDateMap[r.id] = r.prompt_date
+      }
+
+      if (allRevealedRoomIds.length > 0) {
+        const { data: lifetimeSubs } = await supabase
+          .from('submissions')
+          .select('user_id, score, room_id')
+          .in('user_id', memberUserIds)
+          .in('room_id', allRevealedRoomIds)
+
+        const nicknameMap: Record<string, string> = {}
+        for (const r of (memberRows ?? []) as any[]) {
+          nicknameMap[r.user_id] = r.users?.nickname ?? '?'
+        }
+
+        const userDateTotals: Record<string, Record<string, number>> = {}
+        for (const s of (lifetimeSubs ?? []) as any[]) {
+          const uid = s.user_id
+          const date = roomDateMap[s.room_id]
+          if (!date) continue
+          if (!userDateTotals[uid]) userDateTotals[uid] = {}
+          userDateTotals[uid][date] = (userDateTotals[uid][date] ?? 0) + (TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0))
+        }
+
+        setLogbook(
+          Object.entries(userDateTotals).map(([uid, dateTotals]) => {
+            const dives = Object.keys(dateTotals).length
+            const total = Object.values(dateTotals).reduce((a, b) => a + b, 0)
+            return {
+              nickname: nicknameMap[uid] ?? '?',
+              dives,
+              avgScore: dives > 0 ? Math.round((total / dives) * 10) / 10 : 0,
+            }
+          }).sort((a, b) => b.avgScore - a.avgScore)
+        )
+      }
     }
 
     // Today's prompts (canonical — same for everyone)
@@ -143,7 +192,7 @@ function GroupPageInner() {
     // Submissions from any today room, filtered to this group's members
     const { data: subs } = await supabase
       .from('submissions')
-      .select('user_id, round, matched_answer, raw_answer, score, users(nickname)')
+      .select('user_id, round, matched_answer, raw_answer, score, room_id, users(nickname)')
       .in('room_id', allTodayRoomIds)
       .in('user_id', memberUserIds)
 
@@ -159,10 +208,10 @@ function GroupPageInner() {
       promptMap[p.id] = p.prompt_text ?? ''
     }
 
-    const byUser: Record<string, { nickname: string; total: number; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
+    const byUser: Record<string, { nickname: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
     for (const s of subsArr) {
       const uid = s.user_id
-      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', total: 0, subsByRound: {} }
+      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', total: 0, roomId: s.room_id ?? null, subsByRound: {} }
       byUser[uid].total += s.score ?? 0
       // Keep first submission per round in case of duplicates
       if (!byUser[uid].subsByRound[s.round]) {
@@ -176,9 +225,10 @@ function GroupPageInner() {
     setTodayPlayers(
       Object.values(byUser)
         .sort((a, b) => b.total - a.total)
-        .map(({ nickname, total, subsByRound }) => ({
+        .map(({ nickname, total, roomId, subsByRound }) => ({
           nickname,
           total,
+          roomId,
           rounds: promptIds.map((pid: string, idx: number) => {
             const roundNum = idx + 1
             const sub = subsByRound[roundNum]
@@ -244,36 +294,43 @@ function GroupPageInner() {
       </button>
 
       {/* Header */}
-      <div className="mb-8">
-        <h1 className="kp-cyan text-4xl tracking-wider uppercase"
+      <div className="text-center mb-8 mt-2">
+        <div className="flex justify-center mb-3">
+          <KrillLogo size={1} />
+        </div>
+        <h1 className="kp-title text-7xl mb-2">KRILLPOD</h1>
+        <h2 className="kp-cyan text-3xl tracking-wider uppercase"
           style={{ textShadow: '0 0 20px #4de3ff4d' }}>
           {group?.name}
-        </h1>
+        </h2>
       </div>
 
-      {/* Members */}
-      <div className="mb-8">
-        <p className="kp-drift uppercase tracking-widest text-base mb-3">MEMBERS</p>
-        <div className="flex flex-wrap gap-2">
-          {members.map((m) => (
-            <span
-              key={m.nickname}
-              style={{
-                background: '#101d33',
-                border: '1px solid #1b3050',
-                color: '#e8f1ff',
-                fontFamily: 'var(--font-vt323), monospace',
-                fontSize: '18px',
-                letterSpacing: '0.06em',
-                padding: '4px 12px 3px',
-                textTransform: 'uppercase',
-              }}
-            >
-              {m.nickname}
-            </span>
-          ))}
+      {/* Group members — lifetime stats (top) */}
+      {logbook.length > 0 && (
+        <div className="mb-8">
+          <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
+          <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
+              <thead>
+                <tr style={{ background: '#071020', borderBottom: '1px solid #1b3050' }}>
+                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'left', textTransform: 'uppercase' }}>PLAYER</th>
+                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase' }}>DIVES</th>
+                  <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60' }}>AVG SCORE</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logbook.map(({ nickname, dives, avgScore }, i) => (
+                  <tr key={nickname} style={{ background: nickname === user?.nickname ? '#0d1f2e' : i % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: nickname === user?.nickname ? 'inset 0 0 0 1px #4de3ff30' : undefined }}>
+                    <td style={{ color: nickname === user?.nickname ? '#4de3ff' : '#e8f1ff', fontSize: '20px', letterSpacing: '0.07em', padding: '10px 16px', textTransform: 'uppercase', textShadow: nickname === user?.nickname ? '0 0 10px #4de3ff60' : undefined, borderBottom: '1px solid #1b3050' }}>{nickname}</td>
+                    <td style={{ color: '#7d93b8', fontSize: '20px', padding: '10px 16px', textAlign: 'right', borderBottom: '1px solid #1b3050' }}>{dives}</td>
+                    <td style={{ color: '#ff5d8f', fontSize: '24px', padding: '10px 16px', textAlign: 'right', textShadow: '0 0 10px #ff5d8f40', borderBottom: '1px solid #1b3050' }}>{avgScore.toFixed(1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Today's game panel */}
       {hasPlayedToday ? (
@@ -282,13 +339,13 @@ function GroupPageInner() {
             <p className="kp-foam uppercase tracking-wider text-xl">TODAY'S GAME</p>
           </div>
           {(() => {
-            // Build columns: played members sorted by score desc, then non-players
+            // Rows = players sorted by total desc, then non-players; cols = prompts
             const playedSet = new Set(todayPlayers.map(p => p.nickname.toLowerCase()))
-            const columns = [
+            const rows = [
               ...todayPlayers.map(p => ({ ...p, played: true as const })),
               ...members
                 .filter(m => !playedSet.has(m.nickname.toLowerCase()))
-                .map(m => ({ nickname: m.nickname, total: 0, rounds: [] as TodayPlayer['rounds'], played: false as const })),
+                .map(m => ({ nickname: m.nickname, total: 0, roomId: null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
             ]
             const numRounds = todayPlayers[0]?.rounds.length ?? 0
 
@@ -309,72 +366,54 @@ function GroupPageInner() {
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
-                      <th style={{ ...stickyCell, zIndex: 2, background: '#0b1526', color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 16px 8px 12px', textAlign: 'left', minWidth: '80px' }} />
-                      {columns.map((col, ci) => {
-                        const isMe = col.nickname === user?.nickname
-                        return (
-                          <th key={col.nickname} style={{
-                            color: isMe ? '#4de3ff' : (col.played ? '#e8f1ff' : '#7d93b8'),
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.08em',
-                            fontSize: '14px',
-                            padding: '8px 16px 8px 12px',
-                            textAlign: 'left',
-                            borderBottom: '1px solid #1b3050',
-                            whiteSpace: 'nowrap',
-                            minWidth: '130px',
-                            textShadow: isMe ? '0 0 12px #4de3ff60' : undefined,
-                          }}>
-                            {col.played ? `#${ci + 1} ` : ''}{col.nickname}
-                          </th>
-                        )
-                      })}
+                      <th style={{ ...stickyCell, zIndex: 2, background: '#0b1526', color: '#7d93b8', fontSize: '14px', padding: '8px 12px', textAlign: 'left', minWidth: '80px' }} />
+                      {Array.from({ length: numRounds }).map((_, ri) => (
+                        <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
+                          P{ri + 1}
+                        </th>
+                      ))}
+                      <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'right', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap', textShadow: '0 0 10px #4de3ff60' }}>
+                        TOTAL
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {/* TOTAL row */}
-                    <tr style={{ background: '#0d1829' }}>
-                      <td style={{ ...stickyCell, background: '#0d1829', color: '#7d93b8', fontSize: '14px', padding: '10px 16px 10px 12px' }}>
-                        TOTAL
-                      </td>
-                      {columns.map((col) => (
-                        <td key={col.nickname} style={{ color: col.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', letterSpacing: '0.05em', padding: '10px 16px 10px 12px', whiteSpace: 'nowrap', borderBottom: '1px solid #1b3050' }}>
-                          {col.played ? col.total : '—'}
-                        </td>
-                      ))}
-                    </tr>
-                    {/* One row per prompt */}
-                    {Array.from({ length: numRounds }).map((_, ri) => (
-                      <tr key={ri} style={{ background: ri % 2 === 0 ? '#101d33' : '#0d1829' }}>
-                        <td style={{ ...stickyCell, background: ri % 2 === 0 ? '#101d33' : '#0d1829', color: '#7d93b8', fontSize: '14px', padding: '8px 16px 8px 12px' }}>
-                          P{ri + 1}
-                        </td>
-                        {columns.map((col) => {
-                          const round = col.rounds[ri]
-                          const pts = round?.score != null ? (TIER_POINTS[round.score] ?? round.score) : null
-                          const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
-                          const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
-                          return (
-                            <td key={col.nickname} style={{ padding: '8px 16px 8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top', minWidth: '130px' }}>
-                              {col.played ? (
-                                <>
-                                  <div style={{ color: '#e8f1ff', fontSize: '18px', textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>
-                                    {round?.answer ?? '—'}
-                                  </div>
-                                  {pts !== null && (
-                                    <div style={{ color: tierColor, fontSize: '14px', letterSpacing: '0.05em', textTransform: 'uppercase', whiteSpace: 'nowrap', marginTop: '2px' }}>
-                                      +{pts} {(label ?? '').toUpperCase()}
-                                    </div>
-                                  )}
-                                </>
-                              ) : (
-                                <div style={{ color: '#3a4a60', fontSize: '18px' }}>—</div>
-                              )}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
+                    {rows.map((row, ri) => {
+                      const isMe = row.nickname === user?.nickname
+                      return (
+                        <tr key={row.nickname} style={{ background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
+                          <td
+                            style={{ ...stickyCell, background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', padding: '8px 12px', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined, cursor: row.played && todayRoom ? 'pointer' : undefined }}
+                            onClick={row.played && todayRoom ? () => router.push(`/room/${todayRoom.id}`) : undefined}
+                          >
+                            {row.played ? `#${ri + 1} ` : ''}{row.nickname}
+                          </td>
+                          {Array.from({ length: numRounds }).map((_, ci) => {
+                            const round = row.rounds[ci]
+                            const pts = round?.score != null ? (TIER_POINTS[round.score] ?? round.score) : null
+                            const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
+                            const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
+                            return (
+                              <td key={ci} style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top', minWidth: '150px' }}>
+                                {row.played ? (
+                                  <>
+                                    <div style={{ color: '#e8f1ff', fontSize: '16px', textTransform: 'uppercase', letterSpacing: '0.04em', overflowWrap: 'break-word' }}>{round?.answer ?? '—'}</div>
+                                    {pts !== null && (
+                                      <div style={{ color: tierColor, fontSize: '13px', letterSpacing: '0.05em', textTransform: 'uppercase', marginTop: '2px' }}>+{pts} {(label ?? '').toUpperCase()}</div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <div style={{ color: '#3a4a60', fontSize: '16px' }}>—</div>
+                                )}
+                              </td>
+                            )
+                          })}
+                          <td style={{ color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', padding: '8px 12px', textAlign: 'right', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
+                            {row.played ? row.total : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -397,36 +436,6 @@ function GroupPageInner() {
           <p className="kp-drift uppercase tracking-wider text-lg">
             TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK AFTER 5AM UTC.
           </p>
-        </div>
-      )}
-
-      {/* Leaderboard — only shown after completing today's dive */}
-      {hasPlayedToday && leaderboard.length > 0 && (
-        <div className="mb-8">
-          <p className="kp-drift uppercase tracking-widest text-base mb-3">LEADERBOARD</p>
-          <div className="flex flex-col gap-2">
-            {leaderboard.map(({ nickname, total, games }, i) => (
-              <div
-                key={nickname}
-                className="flex items-center justify-between px-4 py-3"
-                style={{
-                  background: '#101d33',
-                  boxShadow: nickname === user?.nickname
-                    ? '0 0 0 1px #4de3ff60, inset 0 0 10px #4de3ff10'
-                    : '0 0 0 1px #1b3050',
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <span className="kp-drift text-xl" style={{ minWidth: '20px' }}>{i + 1}</span>
-                  <div>
-                    <p className="uppercase tracking-wider text-xl">{nickname}</p>
-                    <p className="kp-drift text-base">{games} GAME{games !== 1 ? 'S' : ''}</p>
-                  </div>
-                </div>
-                <span className="kp-pink text-2xl">{total} PTS</span>
-              </div>
-            ))}
-          </div>
         </div>
       )}
 

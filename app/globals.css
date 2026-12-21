@@ -101,6 +101,72 @@ body::before {
   display: inline-block;
 }
 
+/* Neon blue solid button — join actions */
+.kp-btn-neon {
+  background: #4de3ff;
+  color: #050a14;
+  font-family: var(--font-vt323), monospace;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  padding: 10px 20px 8px;
+  box-shadow: 0 0 0 2px #050a14, 0 3px 0 2px #0d4d66, 0 0 16px #4de3ff73;
+  transition: box-shadow 0.15s, transform 0.1s;
+  display: block;
+  width: 100%;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.kp-btn-neon:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px #050a14, 0 3px 0 2px #0d4d66, 0 0 28px #4de3ffaa;
+}
+
+.kp-btn-neon:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 2px #050a14, 0 1px 0 2px #0d4d66, 0 0 16px #4de3ff73;
+}
+
+.kp-btn-neon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Purple outline button — create group (deep cut color) */
+.kp-btn-purple {
+  background: #101d33;
+  color: #e8f1ff;
+  font-family: var(--font-vt323), monospace;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  padding: 10px 24px 8px;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 5px 0 6px #1a0a30, 0 0 22px #b06aff4d;
+  transition: box-shadow 0.15s, transform 0.1s;
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.kp-btn-purple:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 5px 0 6px #1a0a30, 0 0 36px #b06aff80;
+}
+
+.kp-btn-purple:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 2px 0 6px #1a0a30, 0 0 22px #b06aff4d;
+}
+
+.kp-btn-purple:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* Krillion-style input */
 .kp-input {
   background: #0b1526e6;
@@ -207,4 +273,19 @@ body::before {
 
 .kp-dive-in {
   animation: kp-dive-in 0.3s ease-out forwards;
+}
+
+@keyframes kp-descent-scroll {
+  from { transform: translateY(0); }
+  to   { transform: translateY(calc(-100vh - 200px)); }
+}
+
+@keyframes kp-bubble-rise {
+  0%   { transform: translateY(0); opacity: 0.6; }
+  100% { transform: translateY(-70px); opacity: 0; }
+}
+
+@keyframes kp-sink-bob {
+  0%, 100% { transform: translate(-50%, -50%); }
+  50%       { transform: translate(-50%, calc(-50% + 7px)); }
 }

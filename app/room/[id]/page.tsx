@@ -15,6 +15,7 @@ type RoomMember = { user_id: string; status: string; users: { nickname: string }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { nickname: string; total: number }
 type PostgameRound = { round: number; promptText: string; userAnswer: string | null; userScore: number | null; answers: Answer[]; expanded: boolean }
+type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
 
 const TIER_ORDER = [10, 30, 60, 80, 100] as const
 
@@ -121,31 +122,222 @@ function RoundDots({ total, current }: { total: number; current: number }) {
   )
 }
 
-function DepthRuler({ depthM, maxDepthM }: { depthM: number; maxDepthM: number }) {
+function DepthRuler({ depthM, maxDepthM, memberDepths }: { depthM: number; maxDepthM: number; memberDepths?: MemberDepthMarker[] }) {
   const H = 200
-  const markerY = maxDepthM > 0
-    ? Math.min(H - 10, Math.max(10, (depthM / maxDepthM) * H))
-    : 10
+  const clamp = (d: number) => Math.min(H - 8, Math.max(8, (Math.min(d, maxDepthM) / maxDepthM) * H))
+  const others = memberDepths?.filter(m => !m.isMe) ?? []
+
+  type RulerMarker = { key: string; y: number; color: string; label: string; isMe: boolean; labelY: number }
+  const allMarkers: Omit<RulerMarker, 'labelY'>[] = []
+  if (depthM > 0) {
+    allMarkers.push({ key: 'me', y: maxDepthM > 0 ? clamp(depthM) : 8, color: '#ff5d8f', label: 'YOU', isMe: true })
+  }
+  others.forEach((m, i) => {
+    allMarkers.push({ key: `o${i}`, y: maxDepthM > 0 ? clamp(m.depth) : 8, color: m.color, label: m.nickname.slice(0, 6).toUpperCase(), isMe: false })
+  })
+
+  const sorted = [...allMarkers].sort((a, b) => a.y - b.y)
+  const MIN_GAP = 13
+  const labelYArr = sorted.map(m => m.y)
+  for (let i = 1; i < labelYArr.length; i++) {
+    if (labelYArr[i] - labelYArr[i - 1] < MIN_GAP) labelYArr[i] = labelYArr[i - 1] + MIN_GAP
+  }
+  for (let i = labelYArr.length - 1; i >= 0; i--) labelYArr[i] = Math.min(labelYArr[i], H - 2)
+  const markers: RulerMarker[] = sorted.map((m, i) => ({ ...m, labelY: labelYArr[i] }))
+
   return (
-    <div style={{ width: '44px', flexShrink: 0, paddingTop: '2px' }}>
-      <svg width="44" height={H + 12} style={{ overflow: 'visible' }}>
+    <div style={{ width: '82px', flexShrink: 0, paddingTop: '2px' }}>
+      <svg width="82" height={H + 14} style={{ overflow: 'visible' }}>
         <line x1="10" y1="0" x2="10" y2={H} stroke="#1b3050" strokeWidth="1" />
         <line x1="6" y1="0" x2="14" y2="0" stroke="#1b3050" strokeWidth="1" />
         <text x="16" y="8" fill="#7d93b870" fontSize="9" fontFamily="monospace">0m</text>
         <line x1="6" y1={H} x2="14" y2={H} stroke="#1b3050" strokeWidth="1" />
-        <text x="16" y={H + 4} fill="#7d93b870" fontSize="9" fontFamily="monospace">
-          -{Math.round(maxDepthM / 1000)}km
-        </text>
-        {depthM > 0 && (
-          <>
-            <line x1="2" y1={markerY} x2="18" y2={markerY} stroke="#ff5d8f30" strokeWidth="1" strokeDasharray="2 2" />
-            <circle cx="10" cy={markerY} r="4" fill="#ff5d8f" style={{ filter: 'drop-shadow(0 0 5px #ff5d8f)' }} />
-            <text x="20" y={Math.max(markerY + 4, 12)} fill="#ff5d8f" fontSize="10" fontFamily="monospace" letterSpacing="0.06em">
-              YOU
+        <text x="16" y={H + 5} fill="#7d93b870" fontSize="9" fontFamily="monospace">-{maxDepthM}m</text>
+        {markers.map(m => (
+          <g key={m.key}>
+            {m.isMe && (
+              <line x1="2" y1={m.y} x2="18" y2={m.y} stroke="#ff5d8f30" strokeWidth="1" strokeDasharray="2 2" />
+            )}
+            <circle cx="10" cy={m.y} r={m.isMe ? 4 : 3} fill={m.color} style={{ filter: `drop-shadow(0 0 ${m.isMe ? 5 : 3}px ${m.color})` }} />
+            {Math.abs(m.labelY - m.y) > 3 && (
+              <line x1="12" y1={m.y} x2="15" y2={m.labelY} stroke={m.color} strokeWidth="0.5" opacity="0.45" />
+            )}
+            <text x="16" y={Math.min(H + 4, Math.max(m.labelY + 4, 12))} fill={m.color} fontSize={m.isMe ? 10 : 9} fontFamily="monospace" letterSpacing="0.06em">
+              {m.label}
             </text>
-          </>
-        )}
+          </g>
+        ))}
       </svg>
+    </div>
+  )
+}
+
+// ── OCEAN DESCENT ANIMATION ──────────────────────────────────────────────────────────────
+
+type OceanObjSpec = { type: string; x: number; delay: number; speed: number; color: string; px: number }
+
+const OCEAN_ICONS: Record<string, string[]> = {
+  fish_r: ['......##','...#####','########','#.######','########','...#####','......##','........'],
+  fish_l: ['##......','#####...','########','######.#','########','#####...','##......','........'],
+  jelly:  ['.######.','########','#.####.#','.######.','..####..','..#..#..','...##...','........'],
+  snail:  ['..####..','.######.','.#.##.#.','########','.######.','........','........','........'],
+  coral:  ['#.#.#.#.','#.#.#.#.','.#.#.#..','..###...','...#....','...#....','..###...','########'],
+  star:   ['...#....','..###...','#######.','..###...','...#....','........','........','........'],
+}
+
+const OCEAN_OBJECTS: OceanObjSpec[] = [
+  { type: 'fish_r', x: 8,  delay: -300,  speed: 1.0,  color: '#4de3ff', px: 3   },
+  { type: 'fish_l', x: 72, delay: -500,  speed: 0.9,  color: '#ff5d8f', px: 2.5 },
+  { type: 'jelly',  x: 25, delay: -700,  speed: 1.2,  color: '#b06aff', px: 2   },
+  { type: 'snail',  x: 82, delay: -900,  speed: 0.75, color: '#4a7c59', px: 2.5 },
+  { type: 'coral',  x: 12, delay: -600,  speed: 0.9,  color: '#ff4444', px: 2.5 },
+  { type: 'fish_r', x: 65, delay: -1200, speed: 1.1,  color: '#4a7c59', px: 2   },
+  { type: 'bubble', x: 35, delay: -200,  speed: 2.0,  color: '#4de3ff', px: 1.5 },
+  { type: 'kelp',   x: 4,  delay: -1100, speed: 0.8,  color: '#4a7c59', px: 1   },
+  { type: 'fish_l', x: 88, delay: -400,  speed: 1.3,  color: '#4de3ff', px: 2   },
+  { type: 'star',   x: 55, delay: -1500, speed: 0.95, color: '#ff4444', px: 2.5 },
+  { type: 'bubble', x: 60, delay: -1000, speed: 1.8,  color: '#7d93b8', px: 1   },
+  { type: 'coral',  x: 78, delay: -800,  speed: 1.05, color: '#b06aff', px: 2   },
+  { type: 'kelp',   x: 92, delay: -1300, speed: 0.85, color: '#4a7c59', px: 1   },
+  { type: 'jelly',  x: 20, delay: -1600, speed: 1.1,  color: '#4de3ff', px: 1.5 },
+  { type: 'fish_r', x: 44, delay: -2000, speed: 1.2,  color: '#4de3ff', px: 2   },
+  { type: 'snail',  x: 15, delay: -1800, speed: 0.7,  color: '#ff5d8f', px: 2   },
+  { type: 'bubble', x: 48, delay: -800,  speed: 2.5,  color: '#4de3ff', px: 0.8 },
+  { type: 'fish_l', x: 32, delay: -2400, speed: 0.85, color: '#4a7c59', px: 2.5 },
+]
+
+function OceanPixelSprite({ type, color, px }: { type: string; color: string; px: number }) {
+  const grid = OCEAN_ICONS[type]
+  if (!grid) return null
+  const P = Math.max(1, Math.round(px))
+  const dim = 8 * P
+  return (
+    <svg width={dim} height={dim} viewBox={`0 0 ${dim} ${dim}`} style={{ imageRendering: 'pixelated', display: 'block' }}>
+      {grid.map((row, y) =>
+        row.split('').map((cell, x) =>
+          cell === '#' ? <rect key={`${x}-${y}`} x={x * P} y={y * P} width={P} height={P} fill={color} /> : null
+        )
+      )}
+    </svg>
+  )
+}
+
+function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, onComplete }: {
+  fromDepth: number; toDepth: number; tierColor: string; tierScore: number; onComplete: () => void
+}) {
+  const depthSunk = toDepth - fromDepth
+  const baseDuration = Math.max(1800, 1200 + depthSunk * 3)
+  const [displayDepth, setDisplayDepth] = useState(fromDepth)
+
+  useEffect(() => {
+    const startTime = performance.now()
+    let rafId: number
+    function step() {
+      const t = Math.min(1, (performance.now() - startTime) / (baseDuration - 200))
+      setDisplayDepth(Math.round(fromDepth + depthSunk * (1 - Math.pow(1 - t, 2))))
+      if (t < 1) rafId = requestAnimationFrame(step)
+    }
+    rafId = requestAnimationFrame(step)
+    const timer = setTimeout(onComplete, baseDuration)
+    return () => { cancelAnimationFrame(rafId); clearTimeout(timer) }
+  }, [])
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 50, overflow: 'hidden', background: 'linear-gradient(to bottom, #071526 0%, #040810 100%)' }}>
+      <div style={{ position: 'absolute', inset: 0, background: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.18) 0px, rgba(0,0,0,0.18) 1px, transparent 1px, transparent 3px)', pointerEvents: 'none', zIndex: 1 }} />
+      {OCEAN_OBJECTS.map((obj, i) => (
+        <div key={i} style={{ position: 'absolute', left: `${obj.x}%`, bottom: 0, zIndex: 2, willChange: 'transform', animation: `kp-descent-scroll ${baseDuration * obj.speed}ms linear ${obj.delay}ms both` }}>
+          {obj.type === 'bubble' ? (
+            <svg width={Math.max(6, Math.round(obj.px * 8))} height={Math.max(6, Math.round(obj.px * 8))} viewBox="0 0 12 12">
+              <circle cx="6" cy="6" r="5" fill="none" stroke="#4de3ff" strokeWidth="1.5" opacity="0.4" />
+              <circle cx="4" cy="4" r="1.5" fill="white" opacity="0.25" />
+            </svg>
+          ) : obj.type === 'kelp' ? (
+            <svg width="12" height="90" viewBox="0 0 12 90">
+              <path d="M6 90 Q10 72 6 58 Q2 44 6 30 Q10 16 6 2" stroke={obj.color} strokeWidth="2.5" fill="none" strokeLinecap="round" />
+              <ellipse cx="9" cy="18" rx="4" ry="8" fill={obj.color} opacity="0.75" transform="rotate(20 9 18)" />
+              <ellipse cx="3" cy="42" rx="4" ry="8" fill={obj.color} opacity="0.75" transform="rotate(-20 3 42)" />
+              <ellipse cx="9" cy="66" rx="4" ry="8" fill={obj.color} opacity="0.75" transform="rotate(20 9 66)" />
+            </svg>
+          ) : (
+            <OceanPixelSprite type={obj.type} color={obj.color} px={obj.px} />
+          )}
+        </div>
+      ))}
+      {[0, 0.4, 0.8, 1.2, 1.7, 2.1].map((d, i) => (
+        <div key={i} style={{ position: 'absolute', left: `${44 + i * 2.5}%`, top: '45%', zIndex: 5, animation: `kp-bubble-rise 1.6s ease-in ${d}s infinite` }}>
+          <svg width={6 + (i % 3) * 3} height={6 + (i % 3) * 3} viewBox="0 0 10 10">
+            <circle cx="5" cy="5" r="4" fill="none" stroke="#4de3ff" strokeWidth="1" opacity="0.35" />
+          </svg>
+        </div>
+      ))}
+      <div style={{ position: 'absolute', left: '50%', top: '50%', zIndex: 6, animation: 'kp-sink-bob 1.8s ease-in-out infinite' }}>
+        {tierScore > 0 && <TierBadge score={tierScore} size={3} iconOnly />}
+      </div>
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, textAlign: 'center', padding: '24px 0 0', pointerEvents: 'none' }}>
+        <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '2px' }}>DEPTH</div>
+        <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '58px', color: '#4de3ff', textShadow: '0 0 24px #4de3ff80', lineHeight: 1 }}>{displayDepth.toLocaleString()}m</div>
+        <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: tierColor, textShadow: `0 0 12px ${tierColor}80`, letterSpacing: '0.12em', textTransform: 'uppercase', marginTop: '8px', opacity: 0.85 }}>DESCENDING...</div>
+      </div>
+    </div>
+  )
+}
+
+function DiveDepthChart({ rounds }: { rounds: PostgameRound[] }) {
+  const MAX_D = 1000
+  const H = 170
+  const DEPTH_MARKS = [0, 250, 500, 750, 1000]
+  return (
+    <div style={{ padding: '16px 14px 12px', background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '24px' }}>
+      <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>YOUR DIVE</div>
+      <div style={{ display: 'flex' }}>
+        {/* Y-axis labels */}
+        <div style={{ width: '38px', flexShrink: 0, position: 'relative', height: H + 22 }}>
+          {DEPTH_MARKS.map(d => (
+            <div key={d} style={{ position: 'absolute', top: (d / MAX_D) * H - 5, right: 3, fontFamily: 'monospace', fontSize: '9px', color: '#7d93b870', textAlign: 'right', lineHeight: 1, whiteSpace: 'nowrap' }}>
+              {d === 0 ? '0m' : `-${d}m`}
+            </div>
+          ))}
+        </div>
+        {/* Chart area */}
+        <div style={{ flex: 1, position: 'relative' }}>
+          {/* Ocean background */}
+          <div style={{ position: 'absolute', inset: `0 0 22px 0`, background: 'linear-gradient(to bottom, #0a1a30 0%, #050a14 100%)', opacity: 0.6 }} />
+          {/* Horizontal depth lines */}
+          {DEPTH_MARKS.map(d => (
+            <div key={d} style={{ position: 'absolute', top: (d / MAX_D) * H, left: 0, right: 0, height: '1px', background: d === 0 ? '#4de3ff30' : 'none', borderTop: d > 0 ? '1px dashed #4de3ff14' : 'none', zIndex: 1 }} />
+          ))}
+          {/* Columns */}
+          <div style={{ display: 'flex', height: H, position: 'relative', zIndex: 2 }}>
+            {rounds.map(item => {
+              const pts = item.userScore != null ? (TIER_POINTS[item.userScore] ?? 0) : 0
+              const depthM = pts * 10
+              const cy = (depthM / MAX_D) * H
+              const tc = TIER_COLORS[pts] ?? '#1b3050'
+              return (
+                <div key={item.round} style={{ flex: 1, position: 'relative' }}>
+                  {pts > 0 ? (
+                    <>
+                      <div style={{ position: 'absolute', left: '50%', top: 0, width: '1px', height: Math.max(2, cy - 10), background: tc, opacity: 0.5, transform: 'translateX(-50%)' }} />
+                      <div style={{ position: 'absolute', left: '50%', top: cy, transform: 'translate(-50%, -50%)' }}>
+                        <TierBadge score={pts} size={0.75} iconOnly />
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ position: 'absolute', left: '50%', top: 3, width: '8px', height: '1px', background: '#1b3050', transform: 'translateX(-50%)' }} />
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          {/* Round numbers */}
+          <div style={{ display: 'flex', paddingTop: '6px', position: 'relative', zIndex: 2 }}>
+            {rounds.map(item => (
+              <div key={item.round} style={{ flex: 1, textAlign: 'center', fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8' }}>{item.round}</div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -175,6 +367,9 @@ function RoomPageInner() {
   const [justEnteredRound, setJustEnteredRound] = useState(false)
   const [postgameData, setPostgameData] = useState<PostgameRound[]>([])
   const [answerSearch, setAnswerSearch] = useState<Record<number, string>>({})
+  const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'done'>('idle')
+  const [descentFromDepth, setDescentFromDepth] = useState(0)
+  const [memberDepths, setMemberDepths] = useState<MemberDepthMarker[]>([])
 
   const answerRef = useRef('')
   const submittingRef = useRef(false)
@@ -233,6 +428,30 @@ function RoomPageInner() {
       }))
 
     setRoundLeaderboard(entries)
+
+    // Load cumulative depths for depth ruler member markers
+    const { data: cumSubs } = await supabase
+      .from('submissions')
+      .select('user_id, score, users(nickname)')
+      .eq('room_id', id)
+      .lte('round', roundNum)
+
+    if (cumSubs) {
+      const totals: Record<string, { nickname: string; total: number }> = {}
+      ;(cumSubs as any[]).forEach((s: any) => {
+        const uid = s.user_id
+        if (!totals[uid]) totals[uid] = { nickname: s.users?.nickname ?? '?', total: 0 }
+        totals[uid].total += (s.score ?? 0)
+      })
+      const DEPTH_COLORS = ['#4de3ff', '#4a7c59', '#b06aff', '#7ec8e3', '#5cb8b2', '#3cb371']
+      let colorIdx = 0
+      const depths: MemberDepthMarker[] = Object.entries(totals).map(([uid, { nickname, total }]) => {
+        const isMe = uid === user?.id
+        const color = isMe ? '#ff5d8f' : DEPTH_COLORS[colorIdx++ % DEPTH_COLORS.length]
+        return { nickname, depth: total * 10, color, isMe }
+      })
+      setMemberDepths(depths)
+    }
   }, [id])
 
   const loadPostgame = useCallback(async () => {
@@ -294,6 +513,7 @@ function RoomPageInner() {
       const noAnswer: RoundResult = { matched: false, matchedAnswer: null, score: null, exact: null }
       roundResultRef.current = noAnswer
       setRoundResult(noAnswer)
+      setDescentPhase('done')
       loadRoundLeaderboard(localRoundRef.current)
       return
     }
@@ -317,7 +537,12 @@ function RoomPageInner() {
     roundResultRef.current = data
     setRoundResult(data)
     if (data.matched) {
+      const prevDepth = myTotalScore * 10
+      setDescentFromDepth(prevDepth)
       setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
+      setDescentPhase('animating')
+    } else {
+      setDescentPhase('done')
     }
     setSubmitting(false)
     submittingRef.current = false
@@ -329,11 +554,20 @@ function RoomPageInner() {
     if (!roundResult || !room || room.mode !== 'async') return
     if (localRound < totalRoundsRef.current) return
     if (isGameCompleteRef.current) return
+    if (descentPhase === 'animating') return
     isGameCompleteRef.current = true
     setIsGameComplete(true)
     loadCompletedPlayers()
     loadPostgame()
-  }, [roundResult, room, localRound, loadCompletedPlayers, loadPostgame])
+  }, [roundResult, room, localRound, loadCompletedPlayers, loadPostgame, descentPhase])
+
+  // Load postgame data when navigating back to an already-completed room
+  useEffect(() => {
+    if (isGameComplete && room && postgameData.length === 0) {
+      loadPostgame()
+      loadCompletedPlayers()
+    }
+  }, [isGameComplete, room, postgameData.length, loadPostgame, loadCompletedPlayers])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -520,9 +754,12 @@ function RoomPageInner() {
     if (data.matched) {
       // Accepted by Krillion — lock in immediately
       if (timerRef.current) clearInterval(timerRef.current)
+      const prevDepth = myTotalScore * 10
       roundResultRef.current = data
       setRoundResult(data)
       setMyTotalScore((prev) => prev + (data.score ?? 0))
+      setDescentFromDepth(prevDepth)
+      setDescentPhase('animating')
       loadRoundLeaderboard(localRoundRef.current)
     } else if (data.correction) {
       // Krillion recognised a fuzzy correction — ask user to confirm
@@ -550,6 +787,9 @@ function RoomPageInner() {
       setNoMatchText(null)
       setFuzzyPending(null)
       setAnswer('')
+      setDescentPhase('idle')
+      setDescentFromDepth(0)
+      setMemberDepths([])
       answerRef.current = ''
       submittingRef.current = false
       setSubmitting(false)
@@ -640,28 +880,7 @@ function RoomPageInner() {
           </div>
 
           {/* Prompt score icons — one per round */}
-          {postgameData.length > 0 && (
-            <div className="mb-6" style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', padding: '16px' }}>
-              <p className="kp-drift uppercase tracking-widest text-base mb-4">YOUR DIVE</p>
-              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                {postgameData.map((item) => {
-                  const pts = item.userScore != null ? (TIER_POINTS[item.userScore] ?? item.userScore) : null
-                  return (
-                    <div key={item.round} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                      <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.08em' }}>
-                        {item.round}
-                      </span>
-                      {pts != null ? (
-                        <TierBadge score={pts} size={0.9} iconOnly />
-                      ) : (
-                        <div style={{ width: '24px', height: '24px', background: '#1b3050', opacity: 0.4 }} />
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
+          {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} />}
 
           {/* Per-round breakdown */}
           <div className="mb-6">
@@ -936,28 +1155,46 @@ function RoomPageInner() {
                     <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
                       THIS STAGE
                     </div>
-                    {roundLeaderboard.map((entry, i) => {
-                      const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
-                      return (
-                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none' }}>
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
-                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
-                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
+                    {[...roundLeaderboard]
+                      .sort((a, b) => {
+                        const aMe = a.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        const bMe = b.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        return aMe ? -1 : bMe ? 1 : 0
+                      })
+                      .map((entry, i) => {
+                        const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
+                        const isMe = entry.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        return (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none', background: isMe ? '#0d2234' : 'transparent' }}>
+                            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
+                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: isMe ? '#4de3ff' : '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
+                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
+                            </div>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
+                              {entry.score != null ? `+${entry.score}` : '—'}
+                            </span>
                           </div>
-                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
-                            {entry.score != null ? `+${entry.score}` : '—'}
-                          </span>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
                   </div>
                 )}
               </>
             )}
           </div>
 
-          <DepthRuler depthM={currentDepthM} maxDepthM={totalRounds * 1000} />
+          <DepthRuler depthM={currentDepthM} maxDepthM={5000} memberDepths={memberDepths} />
         </div>
+
+        {/* Descent animation overlay */}
+        {descentPhase === 'animating' && roundResult?.matched && (
+          <DescentScreen
+            fromDepth={descentFromDepth}
+            toDepth={myTotalScore * 10}
+            tierColor={tierColor}
+            tierScore={roundScore}
+            onComplete={() => setDescentPhase('done')}
+          />
+        )}
 
         {/* Bottom dock */}
         <div style={{
@@ -1000,10 +1237,15 @@ function RoomPageInner() {
                         const data = await res.json()
                         if (data.matched) {
                           if (timerRef.current) clearInterval(timerRef.current)
+                          const prevDepth = myTotalScore * 10
                           roundResultRef.current = data
                           setRoundResult(data)
                           setMyTotalScore((prev) => prev + (data.score ?? 0))
+                          setDescentFromDepth(prevDepth)
+                          setDescentPhase('animating')
                           loadRoundLeaderboard(localRoundRef.current)
+                        } else {
+                          setDescentPhase('done')
                         }
                       } finally {
                         setSubmitting(false)
@@ -1053,16 +1295,18 @@ function RoomPageInner() {
               </div>
             )
           ) : !isLastRound ? (
-            <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
-              ▼ DESCEND ▼
-            </button>
-          ) : (
+            descentPhase === 'done' ? (
+              <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
+                ▼ DESCEND ▼
+              </button>
+            ) : null
+          ) : descentPhase === 'done' ? (
             <div style={{ textAlign: 'center', padding: '8px 0' }}>
               <p className="kp-drift uppercase tracking-wider text-lg">
                 {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
               </p>
             </div>
-          )}
+          ) : null}
         </div>
       </main>
     )
