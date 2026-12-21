@@ -27,33 +27,46 @@ export default function NewGroup() {
       const group = await res.json()
       router.push(`/group/${group.invite_code}`)
     } else {
-      setError('something went wrong, try again')
+      const body = await res.json().catch(() => ({}))
+      setError(body.error ?? 'something went wrong, try again')
     }
   }
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-white flex flex-col items-center justify-center p-6">
-      <h1 className="text-2xl font-bold mb-8">new group</h1>
-      <div className="w-full max-w-sm space-y-3">
-        <input
-          className="w-full bg-zinc-800 rounded-xl px-4 py-3 text-white placeholder-zinc-500 outline-none focus:ring-2 focus:ring-indigo-500"
-          placeholder="group name (e.g. the boys)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-          maxLength={40}
-        />
-        {error && <p className="text-red-400 text-sm">{error}</p>}
-        <button
-          onClick={handleCreate}
-          disabled={!name.trim() || loading}
-          className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl px-4 py-3 font-semibold transition-colors"
-        >
-          {loading ? 'creating...' : 'create group'}
-        </button>
-        <button onClick={() => router.back()} className="w-full text-zinc-500 hover:text-zinc-300 py-2 text-sm">
-          cancel
-        </button>
+    <main className="min-h-screen flex flex-col items-center justify-center p-6">
+      <div className="w-full max-w-sm">
+        <h1 className="kp-cyan text-5xl text-center mb-10 tracking-widest uppercase"
+          style={{ textShadow: '0 0 20px #4de3ff4d' }}>
+          NEW GROUP
+        </h1>
+        <div className="flex flex-col gap-4">
+          <input
+            className="kp-input"
+            placeholder="GROUP NAME"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+            maxLength={40}
+            autoFocus
+          />
+          {error && (
+            <p className="kp-pink text-center tracking-wider text-lg">{error.toUpperCase()}</p>
+          )}
+          <button
+            className="kp-btn-pink"
+            onClick={handleCreate}
+            disabled={!name.trim() || loading}
+          >
+            {loading ? 'CREATING...' : 'CREATE GROUP'}
+          </button>
+          <button
+            onClick={() => router.back()}
+            className="kp-drift text-center tracking-wider uppercase text-lg py-2 cursor-pointer hover:text-[#4de3ff] transition-colors"
+            style={{ background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace' }}
+          >
+            CANCEL
+          </button>
+        </div>
       </div>
     </main>
   )

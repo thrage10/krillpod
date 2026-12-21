@@ -8,7 +8,8 @@ import { getGameDate } from '@/lib/game-date'
 //   23:50 UTC — fetch final popularity snapshot before next reset
 export async function GET(req: Request) {
   const auth = req.headers.get('authorization')
-  if (auth !== `Bearer ${process.env.KRILLION_FETCH_SECRET}`) {
+  const isVercelCron = req.headers.get('x-vercel-cron') === '1'
+  if (!isVercelCron && auth !== `Bearer ${process.env.KRILLION_FETCH_SECRET}`) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
 

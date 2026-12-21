@@ -24,17 +24,22 @@ export async function POST(req: Request) {
 
   const promptIds = prompts.map((p) => p.id)
 
+  const now = new Date().toISOString()
+  const isAsync = mode === 'async'
+
   const { data: room, error } = await supabase
     .from('rooms')
     .insert({
       group_id: groupId,
-      prompt_id: promptIds[0],       // first prompt (for legacy FK)
+      prompt_id: promptIds[0],
       prompt_date: gameDate,
       prompt_ids: promptIds,
       current_round: 1,
       mode,
       deadline: deadline ?? null,
       host_id: hostId,
+      // Async rooms start immediately — no lobby needed
+      ...(isAsync ? { status: 'active', started_at: now, round_started_at: now } : {}),
     })
     .select()
     .single()

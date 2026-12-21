@@ -1,11 +1,33 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { matchAnswer } from '@/lib/krillion/match'
-import { TIER_POINTS } from '@/lib/types'
-import type { Answer } from '@/lib/types'
+
+const KRILLION_SUBMIT = 'https://krillion.io/api/submit'
+
+const TIER_SCORES = [10, 30, 60, 80, 100]
+function snapTierScore(raw: number): number {
+  return TIER_SCORES.reduce((a, b) => Math.abs(b - raw) < Math.abs(a - raw) ? b : a)
+}
+
+async function krillionSubmit(
+  date: string,
+  promptId: string,
+  answer: string,
+  playerId: string,
+  runId: string,
+  previewCorrection = true,
+): Promise<{ accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }> {
+  const res = await fetch(KRILLION_SUBMIT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date, promptId, answer, previewCorrection, playerId, runId }),
+    next: { revalidate: 0 },
+  })
+  if (!res.ok) throw new Error(`krillion submit ${res.status}`)
+  return res.json()
+}
 
 export async function POST(req: Request) {
-  const { roomId, userId, answer, timeMsElapsed } = await req.json()
+  const { roomId, userId, answer, timeMsElapsed, round: clientRound } = await req.json()
   if (!roomId || !userId || !answer) {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
@@ -14,14 +36,19 @@ export async function POST(req: Request) {
 
   const { data: room } = await supabase
     .from('rooms')
-    .select('status, current_round, prompt_ids')
+    .select('status, current_round, prompt_ids, mode')
     .eq('id', roomId)
     .single()
 
   if (!room) return NextResponse.json({ error: 'room not found' }, { status: 404 })
-  if (room.status !== 'active') return NextResponse.json({ error: 'room not active' }, { status: 400 })
+  // Allow submissions when active, or when async and revealed (late-joining players)
+  if (room.status !== 'active' && !(room.mode === 'async' && room.status === 'revealed')) {
+    return NextResponse.json({ error: 'room not active' }, { status: 400 })
+  }
 
-  const round: number = room.current_round ?? 1
+  const round: number = room.mode === 'async' && clientRound
+    ? Math.max(1, Math.min(Number(clientRound), (room.prompt_ids ?? []).length))
+    : (room.current_round ?? 1)
   const promptIds: string[] = room.prompt_ids ?? []
   const currentPromptId = promptIds[round - 1]
 
@@ -29,13 +56,34 @@ export async function POST(req: Request) {
 
   const { data: prompt } = await supabase
     .from('prompts')
-    .select('answers')
+    .select('krillion_prompt_id, prompt_date')
     .eq('id', currentPromptId)
     .single()
 
-  const answers: Answer[] = prompt?.answers ?? []
-  const result = matchAnswer(answer, answers)
-  const pointScore = result.matched ? (TIER_POINTS[result.answer.score] ?? result.answer.score) : null
+  if (!prompt) return NextResponse.json({ error: 'prompt not found' }, { status: 404 })
+
+  // Use userId as playerId; derive a stable runId from room+user
+  const playerId = userId
+  const runId = `${roomId.slice(0, 18)}-${userId.slice(0, 17)}`
+
+  let krillion: { accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }
+  try {
+    krillion = await krillionSubmit(prompt.prompt_date, prompt.krillion_prompt_id, answer, playerId, runId)
+  } catch {
+    return NextResponse.json({ error: 'scoring unavailable' }, { status: 503 })
+  }
+
+  // Fuzzy correction — tell client to show confirmation, don't store yet
+  if (!krillion.accepted && krillion.correction) {
+    return NextResponse.json({ matched: false, correction: krillion.correction })
+  }
+
+  if (!krillion.accepted || !krillion.tier) {
+    return NextResponse.json({ matched: false })
+  }
+
+  const pointScore = krillion.score != null ? snapTierScore(krillion.score) : null
+  const matchedAnswer = krillion.answer ?? answer
 
   const { error } = await supabase
     .from('submissions')
@@ -44,7 +92,7 @@ export async function POST(req: Request) {
       user_id: userId,
       round,
       raw_answer: answer,
-      matched_answer: result.matched ? result.answer.name : null,
+      matched_answer: matchedAnswer,
       score: pointScore,
       time_ms: timeMsElapsed ?? null,
     }, { onConflict: 'room_id,user_id,round' })
@@ -70,13 +118,11 @@ export async function POST(req: Request) {
 
   if (allDone) {
     if (isLastRound) {
-      // Final round done — mark revealed
       await supabase
         .from('rooms')
         .update({ status: 'revealed', revealed_at: new Date().toISOString() })
         .eq('id', roomId)
     } else {
-      // Advance to next round — stamp start time so all clients sync their timers
       await supabase
         .from('rooms')
         .update({ current_round: round + 1, round_started_at: new Date().toISOString() })
@@ -85,10 +131,10 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({
-    matched: result.matched,
-    matchedAnswer: result.matched ? result.answer.name : null,
+    matched: true,
+    matchedAnswer,
     score: pointScore,
-    exact: result.matched ? result.exact : null,
+    exact: true,
     round,
     allDone,
     isLastRound,

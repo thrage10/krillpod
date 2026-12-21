@@ -8,9 +8,20 @@ export async function POST(req: Request) {
 
   const supabase = await createClient()
 
+  // Check for existing group with same name (case-insensitive)
+  const { data: existing } = await supabase
+    .from('groups')
+    .select('id')
+    .ilike('name', name.trim())
+    .limit(1)
+
+  if (existing && existing.length > 0) {
+    return NextResponse.json({ error: 'a group with that name already exists — try a different name' }, { status: 409 })
+  }
+
   const { data: group, error } = await supabase
     .from('groups')
-    .insert({ name, owner_id: userId })
+    .insert({ name: name.trim(), owner_id: userId })
     .select()
     .single()
 

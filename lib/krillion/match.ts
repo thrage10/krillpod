@@ -34,6 +34,22 @@ function dlDistance(a: string, b: string): number {
   return distance(a, b)
 }
 
+// Check if input is an acronym/initialism of a phrase (e.g. "ln" → "log naturalis" won't work,
+// but "NYC" → "new york city" will). Also handles token prefix: "nat log" → "natural logarithm".
+function isAbbreviationOf(input: string, phrase: string): boolean {
+  const inputTokens = input.split(' ').filter(Boolean)
+  const phraseTokens = phrase.split(' ').filter(Boolean)
+
+  // Input must be shorter than phrase
+  if (inputTokens.length >= phraseTokens.length) return false
+
+  // All input tokens must be prefixes of corresponding phrase tokens (in order)
+  for (let i = 0; i < inputTokens.length; i++) {
+    if (!phraseTokens[i]?.startsWith(inputTokens[i])) return false
+  }
+  return true
+}
+
 export function matchAnswer(input: string, answers: Answer[]): MatchResult {
   const norm = normalize(input)
   const normNoSpaces = norm.replace(/\s/g, '')
@@ -48,6 +64,21 @@ export function matchAnswer(input: string, answers: Answer[]): MatchResult {
     // Exact match (with and without spaces)
     if (candidates.includes(norm) || candidatesNoSpaces.includes(normNoSpaces)) {
       return { matched: true, answer, exact: true }
+    }
+  }
+
+  // Abbreviation / token-prefix pass (e.g. "nat log" → "natural logarithm")
+  if (norm.length >= 2) {
+    for (const answer of answers) {
+      const candidates = [
+        normalize(answer.name),
+        ...answer.aliases.map(normalize),
+      ]
+      for (const candidate of candidates) {
+        if (isAbbreviationOf(norm, candidate)) {
+          return { matched: true, answer, exact: false }
+        }
+      }
     }
   }
 

@@ -1,20 +1,21 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 
-// POST /api/group/join — join via invite code
+// POST /api/group/join — join by group name (case-insensitive)
 export async function POST(req: Request) {
-  const { inviteCode, userId } = await req.json()
-  if (!inviteCode || !userId) return NextResponse.json({ error: 'missing fields' }, { status: 400 })
+  const { groupName, userId } = await req.json()
+  if (!groupName || !userId) return NextResponse.json({ error: 'missing fields' }, { status: 400 })
 
   const supabase = await createClient()
 
-  const { data: group, error } = await supabase
+  const { data: rows } = await supabase
     .from('groups')
     .select()
-    .eq('invite_code', inviteCode.toUpperCase())
-    .single()
+    .ilike('name', groupName.trim())
+    .limit(1)
 
-  if (error || !group) return NextResponse.json({ error: 'group not found' }, { status: 404 })
+  const group = rows?.[0]
+  if (!group) return NextResponse.json({ error: 'group not found — check the name and try again' }, { status: 404 })
 
   await supabase
     .from('group_members')

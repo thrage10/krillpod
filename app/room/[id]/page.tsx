@@ -5,35 +5,102 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
-import type { Room, Submission } from '@/lib/types'
+import type { Room, Submission, Answer } from '@/lib/types'
 import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
+import TierBadge from '@/components/TierBadge'
 
-const ROUND_SECONDS = 20
+const ROUND_SECONDS = 28
 
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
+type CompletedPlayer = { nickname: string; total: number }
+type PostgameRound = { round: number; promptText: string; userAnswer: string | null; userScore: number | null; answers: Answer[]; expanded: boolean }
 
-function CountdownRing({ secondsLeft, total }: { secondsLeft: number; total: number }) {
-  const r = 28
+const TIER_ORDER = [10, 30, 60, 80, 100] as const
+
+function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; userScores: (number | null)[] }) {
+  const counts: Record<number, number> = { 10: 0, 30: 0, 60: 0, 80: 0, 100: 0 }
+  allAnswers.flat().forEach(a => { counts[a.score] = (counts[a.score] ?? 0) + 1 })
+  const total = Object.values(counts).reduce((s, c) => s + c, 0)
+  if (total === 0) return null
+  const max = Math.max(...Object.values(counts))
+  const BAR_W = 36, GAP = 10, H = 72, LABEL_H = 22
+  const W = TIER_ORDER.length * BAR_W + (TIER_ORDER.length - 1) * GAP
+  const userTiers = new Set(userScores.filter(Boolean).map(s => TIER_POINTS[s!] ?? s!))
+  const SHORT: Record<number, string> = { 10: 'PLNK', 30: 'SCHL', 60: 'RARE', 80: 'DEEP', 100: 'KRIL' }
+  return (
+    <svg width={W} height={H + LABEL_H} style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
+      {TIER_ORDER.map((tier, i) => {
+        const h = max > 0 ? Math.max(3, Math.round((counts[tier] / max) * H)) : 3
+        const x = i * (BAR_W + GAP)
+        const isUser = userTiers.has(tier)
+        return (
+          <g key={tier}>
+            <rect x={x} y={H - h} width={BAR_W} height={h}
+              fill={isUser ? '#4de3ff' : '#1b3050'}
+              style={{ filter: isUser ? 'drop-shadow(0 0 6px #4de3ff)' : 'none' }}
+            />
+            <text x={x + BAR_W / 2} y={H + LABEL_H - 4} textAnchor="middle"
+              fill={isUser ? '#4de3ff' : '#7d93b8'}
+              style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', letterSpacing: '0.04em' }}
+            >
+              {SHORT[tier]}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+function SonarTimer({ secondsLeft, total }: { secondsLeft: number; total: number }) {
+  const r = 24
   const circ = 2 * Math.PI * r
   const dash = Math.max(0, secondsLeft / total) * circ
   const urgent = secondsLeft <= 5
   return (
-    <div className="relative w-16 h-16 flex items-center justify-center">
-      <svg className="absolute inset-0 -rotate-90" width="64" height="64">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="#27272a" strokeWidth="4" />
+    <div style={{ position: 'relative', width: '64px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <svg style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} width="64" height="64">
+        <circle cx="32" cy="32" r={r} fill="none" stroke="#1b3050" strokeWidth="3" />
         <circle
           cx="32" cy="32" r={r} fill="none"
-          stroke={urgent ? '#ef4444' : '#6366f1'}
-          strokeWidth="4"
+          stroke={urgent ? '#ff5d8f' : '#4de3ff'}
+          strokeWidth="3"
           strokeDasharray={`${dash} ${circ}`}
-          strokeLinecap="round"
-          style={{ transition: 'stroke-dasharray 0.25s linear, stroke 0.3s' }}
+          strokeLinecap="butt"
+          style={{
+            transition: 'stroke-dasharray 0.25s linear, stroke 0.3s',
+            filter: urgent ? 'drop-shadow(0 0 5px #ff5d8f)' : 'drop-shadow(0 0 5px #4de3ff)',
+          }}
         />
       </svg>
-      <span className={`text-lg font-bold tabular-nums ${urgent ? 'text-red-400' : 'text-white'}`}>
+      <span style={{
+        fontSize: '22px',
+        fontFamily: 'var(--font-vt323), monospace',
+        color: urgent ? '#ff5d8f' : '#4de3ff',
+        textShadow: urgent ? '0 0 10px #ff5d8f80' : '0 0 10px #4de3ff80',
+      }}>
         {secondsLeft}
       </span>
+    </div>
+  )
+}
+
+function RoundDots({ total, current }: { total: number; current: number }) {
+  return (
+    <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+      {Array.from({ length: total }, (_, i) => (
+        <div
+          key={i}
+          style={{
+            width: i < current ? '10px' : '8px',
+            height: i < current ? '10px' : '8px',
+            background: i < current ? '#4de3ff' : '#1b3050',
+            boxShadow: i < current ? '0 0 6px #4de3ff80' : 'none',
+            transition: 'all 0.2s',
+          }}
+        />
+      ))}
     </div>
   )
 }
@@ -53,14 +120,107 @@ function RoomPageInner() {
   const [submitting, setSubmitting] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS)
   const [localRound, setLocalRound] = useState(1)
+  const [myTotalScore, setMyTotalScore] = useState(0)
+  const [completedLeaderboard, setCompletedLeaderboard] = useState<CompletedPlayer[]>([])
+  const [isGameComplete, setIsGameComplete] = useState(false)
+  const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
+  const [noMatchText, setNoMatchText] = useState<string | null>(null)
+  const [fuzzyPending, setFuzzyPending] = useState<{ matchedAnswer: string; score: number | null; data: any } | null>(null)
+  const [isTransitioning, setIsTransitioning] = useState(false)
+  const [justEnteredRound, setJustEnteredRound] = useState(false)
+  const [postgameData, setPostgameData] = useState<PostgameRound[]>([])
+  const [answerSearch, setAnswerSearch] = useState<Record<number, string>>({})
 
-  // Refs so timer callback always has fresh values without re-subscribing
   const answerRef = useRef('')
   const submittingRef = useRef(false)
   const roundResultRef = useRef<RoundResult | null>(null)
   const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const isGameCompleteRef = useRef(false)
+  const totalRoundsRef = useRef(7)
+  const roomRef = useRef<Room | null>(null)
+
+  const loadCompletedPlayers = useCallback(async () => {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('submissions')
+      .select('user_id, score, users(nickname)')
+      .eq('room_id', id)
+
+    if (!data) return
+
+    const userMap: Record<string, { nickname: string; total: number; count: number }> = {}
+    data.forEach((s: any) => {
+      const uid = s.user_id
+      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, count: 0 }
+      userMap[uid].count++
+      if (s.score != null) {
+        userMap[uid].total += s.score
+      }
+    })
+
+    const total = totalRoundsRef.current
+    const completed = Object.values(userMap)
+      .filter((u) => u.count >= total)
+      .sort((a, b) => b.total - a.total)
+      .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
+
+    setCompletedLeaderboard(completed)
+  }, [id])
+
+  const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('submissions')
+      .select('user_id, raw_answer, matched_answer, score, users(nickname)')
+      .eq('room_id', id)
+      .eq('round', roundNum)
+
+    if (!data) return
+
+    const entries = (data as any[])
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .map((s) => ({
+        nickname: s.users?.nickname ?? '?',
+        answer: s.matched_answer ?? s.raw_answer ?? '—',
+        score: s.score as number | null,
+      }))
+
+    setRoundLeaderboard(entries)
+  }, [id])
+
+  const loadPostgame = useCallback(async () => {
+    if (!room || !user) return
+    const supabase = createClient()
+    const { data: prompts } = await supabase
+      .from('prompts')
+      .select('id, prompt_text, answers')
+      .in('id', room.prompt_ids ?? [])
+    const { data: userSubs } = await supabase
+      .from('submissions')
+      .select('round, matched_answer, raw_answer, score')
+      .eq('room_id', id)
+      .eq('user_id', user.id)
+    const subsByRound: Record<number, { answer: string | null; score: number | null }> = {}
+    ;(userSubs ?? []).forEach((s: any) => {
+      subsByRound[s.round] = { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score }
+    })
+    const pgData: PostgameRound[] = (room.prompt_ids ?? []).map((promptId, idx) => {
+      const round = idx + 1
+      const prompt = (prompts ?? []).find((p: any) => p.id === promptId)
+      const sub = subsByRound[round]
+      return {
+        round,
+        promptText: prompt?.prompt_text ?? '',
+        userAnswer: sub?.answer ?? null,
+        userScore: sub?.score ?? null,
+        answers: (prompt?.answers ?? []) as Answer[],
+        expanded: false,
+      }
+    })
+    setPostgameData(pgData)
+  }, [id, room, user])
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
@@ -72,7 +232,6 @@ function RoomPageInner() {
 
       if (remaining === 0) {
         clearInterval(timerRef.current!)
-        // Auto-submit if not already submitted
         if (!roundResultRef.current && !submittingRef.current) {
           autoSubmit()
         }
@@ -84,6 +243,16 @@ function RoomPageInner() {
   }, [])
 
   const autoSubmit = useCallback(async () => {
+    if (!answerRef.current.trim()) {
+      // No answer typed — skip submission, just advance the round
+      if (timerRef.current) clearInterval(timerRef.current)
+      const noAnswer: RoundResult = { matched: false, matchedAnswer: null, score: null, exact: null }
+      roundResultRef.current = noAnswer
+      setRoundResult(noAnswer)
+      loadRoundLeaderboard(localRoundRef.current)
+      return
+    }
+
     submittingRef.current = true
     setSubmitting(true)
     const currentAnswer = answerRef.current.trim()
@@ -95,15 +264,31 @@ function RoomPageInner() {
         roomId: id,
         userId: user!.id,
         answer: currentAnswer || '—',
+        round: localRoundRef.current,
         timeMsElapsed: ROUND_SECONDS * 1000,
       }),
     })
     const data = await res.json()
     roundResultRef.current = data
     setRoundResult(data)
+    if (data.matched) {
+      setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
+    }
     setSubmitting(false)
     submittingRef.current = false
-  }, [id, user])
+    loadRoundLeaderboard(localRoundRef.current)
+  }, [id, user, loadRoundLeaderboard])
+
+  // Trigger async leaderboard when last round is submitted
+  useEffect(() => {
+    if (!roundResult || !room || room.mode !== 'async') return
+    if (localRound < totalRoundsRef.current) return
+    if (isGameCompleteRef.current) return
+    isGameCompleteRef.current = true
+    setIsGameComplete(true)
+    loadCompletedPlayers()
+    loadPostgame()
+  }, [roundResult, room, localRound, loadCompletedPlayers, loadPostgame])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -122,6 +307,7 @@ function RoomPageInner() {
       if (!r) { router.push('/'); return }
 
       if (r.prompt_ids?.length) {
+        totalRoundsRef.current = r.prompt_ids.length
         const { data: ps } = await supabase
           .from('prompts')
           .select('id, prompt_text')
@@ -142,10 +328,45 @@ function RoomPageInner() {
 
       if (cancelled) return
 
+      // For async rooms, start the user at their own first unanswered round,
+      // not the server's current_round (which advances as others finish).
+      let userStartRound = r.mode === 'sync' ? (r.current_round ?? 1) : 1
+      if (r.mode === 'async' && user) {
+        const { data: userSubs } = await supabase
+          .from('submissions')
+          .select('round, score')
+          .eq('room_id', id)
+          .eq('user_id', user.id)
+        const completedCount = (userSubs ?? []).length
+        const totalScore = (userSubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0)
+        setMyTotalScore(totalScore)
+        userStartRound = Math.min(completedCount + 1, (r.prompt_ids ?? []).length || 1)
+        if (completedCount > 0 && completedCount >= ((r.prompt_ids ?? []).length || 0)) {
+          isGameCompleteRef.current = true
+          setIsGameComplete(true)
+        }
+      }
+
+      roomRef.current = r
       setRoom(r)
-      setLocalRound(r.current_round ?? 1)
-      localRoundRef.current = r.current_round ?? 1
-      if (r.status === 'active' && r.round_started_at) startTimer(r.round_started_at)
+      setLocalRound(userStartRound)
+      localRoundRef.current = userStartRound
+      if (r.status === 'active' || (r.mode === 'async' && r.status === 'revealed')) {
+        // Sync: use server timestamp so all clients share the same countdown.
+        // Async: start fresh from now — round_started_at is set at room creation and would be stale.
+        // Also start timer for async+revealed so late-joining players can still play.
+        const timerStart = r.mode === 'sync' && r.round_started_at
+          ? r.round_started_at
+          : new Date().toISOString()
+        startTimer(timerStart)
+      }
+      // Auto-join async rooms — no lobby gate needed (also covers revealed rooms for late joiners)
+      if (r.mode === 'async' && (r.status === 'active' || r.status === 'revealed')) {
+        await supabase.from('room_members').upsert(
+          { room_id: id, user_id: user!.id },
+          { onConflict: 'room_id,user_id', ignoreDuplicates: true }
+        )
+      }
       await loadMembers(supabase)
       if (r.status === 'revealed') await loadSubmissions(supabase)
 
@@ -155,9 +376,8 @@ function RoomPageInner() {
         .channel(`room:${id}`)
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` }, (payload) => {
           const updated = payload.new as Room
+          roomRef.current = updated
           setRoom(updated)
-          // In sync mode only: server advancing the round moves everyone together.
-          // In async mode the player controls their own pace via the "next prompt" button.
           if (updated.mode === 'sync' && updated.status === 'active' && updated.current_round > localRoundRef.current && updated.round_started_at) {
             localRoundRef.current = updated.current_round
             setLocalRound(updated.current_round)
@@ -177,6 +397,14 @@ function RoomPageInner() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${id}` }, () => {
           loadMembers(supabase)
         })
+        // Refresh round leaderboard and game-complete leaderboard on new submissions
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `room_id=eq.${id}` }, (payload) => {
+          const newSub = payload.new as any
+          if (roundResultRef.current && newSub.round === localRoundRef.current) {
+            loadRoundLeaderboard(localRoundRef.current)
+          }
+          if (isGameCompleteRef.current) loadCompletedPlayers()
+        })
         .subscribe()
     }
 
@@ -187,7 +415,7 @@ function RoomPageInner() {
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [id, startTimer])
+  }, [id, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
 
   async function loadMembers(supabase: ReturnType<typeof createClient>) {
     const { data } = await supabase
@@ -227,9 +455,9 @@ function RoomPageInner() {
 
   async function handleSubmit() {
     if (!answerRef.current.trim() || submittingRef.current || roundResultRef.current) return
-    if (timerRef.current) clearInterval(timerRef.current)
     submittingRef.current = true
     setSubmitting(true)
+    setNoMatchText(null)
 
     const res = await fetch('/api/room/submit', {
       method: 'POST',
@@ -238,29 +466,54 @@ function RoomPageInner() {
         roomId: id,
         userId: user!.id,
         answer: answerRef.current.trim(),
+        round: localRoundRef.current,
         timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
       }),
     })
     const data = await res.json()
-    roundResultRef.current = data
-    setRoundResult(data)
+
+    if (data.matched) {
+      // Accepted by Krillion — lock in immediately
+      if (timerRef.current) clearInterval(timerRef.current)
+      roundResultRef.current = data
+      setRoundResult(data)
+      setMyTotalScore((prev) => prev + (data.score ?? 0))
+      loadRoundLeaderboard(localRoundRef.current)
+    } else if (data.correction) {
+      // Krillion recognised a fuzzy correction — ask user to confirm
+      setFuzzyPending({ matchedAnswer: data.correction, score: null, data })
+    } else {
+      // No match — show inline error, keep timer running so they can retry
+      setNoMatchText(answerRef.current.trim())
+      setAnswer('')
+      answerRef.current = ''
+    }
+
     setSubmitting(false)
     submittingRef.current = false
   }
 
   function handleNext() {
-    const next = localRound + 1
-    localRoundRef.current = next
-    setLocalRound(next)
-    roundResultRef.current = null
-    setRoundResult(null)
-    setAnswer('')
-    answerRef.current = ''
-    submittingRef.current = false
-    setSubmitting(false)
-    const now = new Date().toISOString()
-    startTimer(now)
-    setTimeout(() => inputRef.current?.focus(), 50)
+    setIsTransitioning(true)
+    setTimeout(() => {
+      const next = localRound + 1
+      localRoundRef.current = next
+      setLocalRound(next)
+      roundResultRef.current = null
+      setRoundResult(null)
+      setRoundLeaderboard([])
+      setNoMatchText(null)
+      setFuzzyPending(null)
+      setAnswer('')
+      answerRef.current = ''
+      submittingRef.current = false
+      setSubmitting(false)
+      const now = new Date().toISOString()
+      startTimer(now)
+      setIsTransitioning(false)
+      setJustEnteredRound(true)
+      setTimeout(() => { setJustEnteredRound(false); inputRef.current?.focus() }, 350)
+    }, 350)
   }
 
   const myMembership = members.find((m) => m.user_id === user?.id)
@@ -272,143 +525,543 @@ function RoomPageInner() {
 
   if (!room) {
     return (
-      <main className="min-h-screen bg-zinc-950 text-white flex items-center justify-center">
-        <p className="text-zinc-500">loading...</p>
+      <main className="min-h-screen flex items-center justify-center">
+        <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     )
   }
 
-  // LOBBY
+  // ── LOBBY ──────────────────────────────────────────────────────────────────
   if (room.status === 'lobby') {
     return (
-      <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto">
-        <h1 className="text-2xl font-bold mb-1">lobby</h1>
-        <p className="text-zinc-500 text-sm mb-6">{room.mode} · {totalRounds} prompts · {ROUND_SECONDS}s each</p>
-        <div className="bg-zinc-900 rounded-2xl p-4 mb-6">
-          <p className="text-zinc-500 text-xs uppercase tracking-wider mb-3">waiting for</p>
-          <div className="space-y-2">
+      <main className="min-h-screen p-6 max-w-md mx-auto flex flex-col">
+        <div className="mb-8">
+          <h1 className="kp-cyan text-4xl tracking-widest uppercase"
+            style={{ textShadow: '0 0 20px #4de3ff4d' }}>
+            LOBBY
+          </h1>
+          <p className="kp-drift tracking-wider uppercase text-lg mt-1">
+            {room.mode} · {totalRounds} PROMPTS · {ROUND_SECONDS}S EACH
+          </p>
+        </div>
+
+        <div className="kp-panel p-5 mb-6">
+          <p className="kp-drift uppercase tracking-widest text-base mb-4">PLAYERS</p>
+          <div className="flex flex-col gap-3">
             {members.map((m) => (
-              <div key={m.user_id} className="flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-green-400" />
-                <span>{m.users.nickname}</span>
-                {m.user_id === room.host_id && <span className="text-xs text-zinc-500">host</span>}
+              <div key={m.user_id} className="flex items-center gap-3">
+                <div style={{ width: '8px', height: '8px', background: '#4de3ff', boxShadow: '0 0 6px #4de3ff' }} />
+                <span className="uppercase tracking-wider text-xl">{m.users.nickname}</span>
+                {m.user_id === room.host_id && (
+                  <span className="kp-drift text-base">HOST</span>
+                )}
               </div>
             ))}
           </div>
         </div>
-        {!myMembership && (
-          <button onClick={handleJoin} className="w-full bg-indigo-600 hover:bg-indigo-500 rounded-xl py-3 font-semibold mb-3 transition-colors">
-            join room
-          </button>
-        )}
-        {isHost && (
-          <button onClick={handleStart} className="w-full bg-green-600 hover:bg-green-500 rounded-xl py-3 font-semibold transition-colors">
-            start game
-          </button>
-        )}
+
+        <div className="flex flex-col gap-3">
+          {!myMembership && (
+            <button className="kp-btn-cyan" onClick={handleJoin}>JOIN ROOM</button>
+          )}
+          {isHost && (
+            <button className="kp-btn-pink" onClick={handleStart}>START GAME</button>
+          )}
+        </div>
+
         {room.mode === 'async' && room.deadline && (
-          <p className="text-zinc-500 text-xs text-center mt-4">
-            answers revealed {new Date(room.deadline).toLocaleString()}
+          <p className="kp-drift uppercase tracking-wider text-base text-center mt-6">
+            DEADLINE: {new Date(room.deadline).toLocaleString().toUpperCase()}
           </p>
         )}
       </main>
     )
   }
 
-  // ACTIVE GAME
-  if (room.status === 'active') {
-    const alreadySubmitted = !!roundResult
-
-    return (
-      <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <p className="text-zinc-500 text-xs uppercase tracking-wider">prompt {localRound} of {totalRounds}</p>
-            <div className="flex gap-1 mt-1.5">
-              {Array.from({ length: totalRounds }, (_, i) => (
-                <div key={i} className={`h-1 w-5 rounded-full ${i < localRound ? 'bg-indigo-500' : 'bg-zinc-700'}`} />
-              ))}
-            </div>
+  // ── ASYNC POST-GAME ────────────────────────────────────────────────────────
+  // Must be checked before the revealed fallthrough — a late joiner finishing a
+  // revealed room would otherwise land on the sync results screen.
+  if (room.mode === 'async' && isGameComplete) {
+      return (
+        <main className="min-h-screen p-6 max-w-md mx-auto">
+          <div className="mb-6">
+            <h1 className="kp-pink text-4xl tracking-widest uppercase"
+              style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
+              DIVE COMPLETE
+            </h1>
+            <p className="kp-drift tracking-wider uppercase text-lg mt-1">
+              YOUR SCORE: <span className="kp-pink">{myTotalScore} PTS</span>
+            </p>
           </div>
-          {!alreadySubmitted && <CountdownRing secondsLeft={secondsLeft} total={ROUND_SECONDS} />}
+
+          {/* Prompt score icons — one per round */}
+          {postgameData.length > 0 && (
+            <div className="mb-6" style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', padding: '16px' }}>
+              <p className="kp-drift uppercase tracking-widest text-base mb-4">YOUR DIVE</p>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                {postgameData.map((item) => {
+                  const pts = item.userScore != null ? (TIER_POINTS[item.userScore] ?? item.userScore) : null
+                  return (
+                    <div key={item.round} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.08em' }}>
+                        {item.round}
+                      </span>
+                      {pts != null ? (
+                        <TierBadge score={pts} size={0.9} iconOnly />
+                      ) : (
+                        <div style={{ width: '24px', height: '24px', background: '#1b3050', opacity: 0.4 }} />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Per-round breakdown */}
+          <div className="mb-6">
+            <p className="kp-drift uppercase tracking-widest text-base mb-3">YOUR DIVE</p>
+            {postgameData.length === 0 ? (
+              <p className="kp-drift uppercase tracking-wider text-base">LOADING...</p>
+            ) : postgameData.map((item) => {
+              const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
+              const tierPts = TIER_POINTS[item.userScore ?? 0] ?? 0
+              const tierLabel = TIER_LABELS[item.userScore ?? 0] ?? ''
+              const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
+              const sq = answerSearch[item.round] ?? ''
+              const filteredAnswers = item.answers.filter(a =>
+                !sq || a.name.toLowerCase().includes(sq.toLowerCase())
+              )
+              const byTier: Record<number, Answer[]> = {}
+              TIER_ORDER.forEach(t => { byTier[t] = [] })
+              filteredAnswers.forEach(a => { if (byTier[a.score]) byTier[a.score].push(a) })
+
+              return (
+                <div key={item.round} style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '8px' }}>
+                  <button
+                    onClick={() => setPostgameData(prev => prev.map(r => r.round === item.round ? { ...r, expanded: !r.expanded } : r))}
+                    style={{
+                      width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      padding: '10px 14px', background: 'none', border: 'none', cursor: 'pointer',
+                      fontFamily: 'var(--font-vt323), monospace',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', flex: 1, minWidth: 0, paddingRight: '8px' }}>
+                      <span style={{ fontSize: '13px', color: '#7d93b8', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+                        PROMPT {item.round}
+                      </span>
+                      <span style={{ fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', textTransform: 'uppercase', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                        {item.promptText}
+                      </span>
+                      {item.userAnswer && (
+                        <span style={{ fontSize: '14px', color: '#4de3ff', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                          → {item.userAnswer}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px', flexShrink: 0 }}>
+                      {item.userScore ? (
+                        <>
+                          <span style={{ fontSize: '22px', color: tierColor, textShadow: `0 0 10px ${tierColor}80`, letterSpacing: '0.04em' }}>
+                            +{tierPts}
+                          </span>
+                          <span style={{ fontSize: '12px', color: `${tierColor}cc`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                            {tierLabel}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '18px', color: '#1b3050' }}>—</span>
+                      )}
+                      <span style={{ fontSize: '14px', color: item.expanded ? '#4de3ff' : '#7d93b8', marginTop: '4px' }}>
+                        {item.expanded ? '▲' : '▼'}
+                      </span>
+                    </div>
+                  </button>
+
+                  {item.expanded && (
+                    <div style={{ borderTop: '1px solid #1b3050', padding: '12px 14px' }}>
+                      <input
+                        className="kp-input"
+                        placeholder="SEARCH ANSWERS..."
+                        value={sq}
+                        onChange={(e) => setAnswerSearch(prev => ({ ...prev, [item.round]: e.target.value }))}
+                        style={{ marginBottom: '12px', fontSize: '16px' }}
+                      />
+                      {item.answers.length === 0 ? (
+                        <p style={{ color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                          ANSWER BANK UNAVAILABLE
+                        </p>
+                      ) : TIER_ORDER.map(tier => {
+                        const tierAnswers = byTier[tier]
+                        if (!tierAnswers || tierAnswers.length === 0) return null
+                        return (
+                          <div key={tier} style={{ marginBottom: '12px' }}>
+                            <p style={{
+                              fontFamily: 'var(--font-vt323), monospace',
+                              fontSize: '13px',
+                              color: '#7d93b8',
+                              letterSpacing: '0.1em',
+                              textTransform: 'uppercase',
+                              marginBottom: '6px',
+                              borderBottom: '1px solid #1b3050',
+                              paddingBottom: '4px',
+                            }}>
+                              {TIER_LABELS[tier]} — +{TIER_POINTS[tier]} PTS
+                            </p>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                              {tierAnswers.map(a => {
+                                const isMyAnswer = a.name.toLowerCase() === item.userAnswer?.toLowerCase()
+                                return (
+                                  <span key={a.name} style={{
+                                    fontFamily: 'var(--font-vt323), monospace',
+                                    fontSize: '14px',
+                                    letterSpacing: '0.03em',
+                                    textTransform: 'uppercase',
+                                    padding: '2px 7px',
+                                    background: isMyAnswer ? '#0d2a2a' : '#0b1526',
+                                    color: isMyAnswer ? '#4de3ff' : '#7d93b8',
+                                    boxShadow: isMyAnswer ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050',
+                                  }}>
+                                    {a.name}
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {/* Pod leaderboard */}
+          <div className="mb-8">
+            <p className="kp-drift uppercase tracking-widest text-base mb-3">
+              {completedLeaderboard.length > 0 ? 'POD LEADERBOARD' : 'WAITING FOR OTHERS...'}
+            </p>
+            {completedLeaderboard.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {completedLeaderboard.map(({ nickname, total }, i) => (
+                  <div
+                    key={nickname}
+                    className="flex items-center justify-between px-4 py-3"
+                    style={{
+                      background: '#101d33',
+                      boxShadow: nickname === user?.nickname
+                        ? '0 0 0 1px #4de3ff60, inset 0 0 10px #4de3ff10'
+                        : '0 0 0 1px #1b3050',
+                    }}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="kp-drift text-xl" style={{ minWidth: '20px' }}>{i + 1}</span>
+                      <span className="uppercase tracking-wider text-xl">{nickname}</span>
+                    </div>
+                    <span className="kp-pink text-2xl">{total} PTS</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="kp-drift uppercase tracking-wider text-lg">
+                YOU'RE THE FIRST TO FINISH!
+              </p>
+            )}
+          </div>
+
+          <button
+            className="kp-btn-cyan"
+            onClick={() => {
+              // Full navigation to guarantee group page remounts and re-fetches data
+              if (groupCode) window.location.href = `/group/${groupCode}`
+              else router.back()
+            }}
+          >
+            BACK TO GROUP
+          </button>
+        </main>
+      )
+  }
+
+  // ── ACTIVE GAME ────────────────────────────────────────────────────────────
+  if (room.status === 'active' || (room.mode === 'async' && !isGameComplete)) {
+    const alreadySubmitted = !!roundResult
+    return (
+      <main className={`min-h-screen flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`} style={{ padding: '0' }}>
+        {/* HUD */}
+        <div style={{
+          padding: '16px 20px 12px',
+          background: 'linear-gradient(#101d33eb, #0b1526eb)',
+          boxShadow: '0 0 0 1px #1b3050, inset 0 -1px #1b3050',
+        }}>
+          <div className="flex items-center justify-between mb-3">
+            <span className="kp-drift uppercase tracking-wider text-lg">
+              PROMPT {localRound}/{totalRounds}
+            </span>
+            {!alreadySubmitted ? (
+              <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+            ) : (
+              <TierBadge score={roundResult.score ?? 0} size={0.85} />
+            )}
+          </div>
+          <div className="flex justify-center">
+            <RoundDots total={totalRounds} current={localRound} />
+          </div>
         </div>
 
-        {/* Prompt */}
-        <div className="mb-8">
-          {currentPromptText ? (
-            <h2 className="text-2xl font-bold leading-snug">{currentPromptText}</h2>
+        {/* Prompt / Result */}
+        <div className="flex-1 flex items-center justify-center px-6 py-8">
+          {!alreadySubmitted ? (
+            currentPromptText ? (
+              <div className="kp-prompt-float" style={{ padding: '20px', textAlign: 'center', width: '100%' }}>
+                <h2 style={{
+                  fontFamily: 'var(--font-vt323), monospace',
+                  fontSize: 'clamp(26px, 6vw, 36px)',
+                  color: '#e8f1ff',
+                  textAlign: 'center',
+                  lineHeight: 1.3,
+                  letterSpacing: '0.03em',
+                  textTransform: 'uppercase',
+                }}>
+                  {currentPromptText}
+                </h2>
+              </div>
+            ) : (
+              <div style={{ height: '36px', width: '75%', background: '#101d33' }} />
+            )
           ) : (
-            <div className="h-8 w-3/4 bg-zinc-800 rounded animate-pulse" />
+            <div style={{ width: '100%', maxWidth: '380px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Your result */}
+              <div style={{
+                background: '#101d33ed',
+                boxShadow: roundResult.matched
+                  ? '0 0 0 2px #4de3ff40, 0 0 40px #0009, inset 0 0 20px #050a1480'
+                  : '0 0 0 1px #1b3050, inset 0 0 20px #050a1480',
+                padding: '20px 24px',
+                textAlign: 'center',
+              }}>
+                {roundResult.matched ? (
+                  <>
+                    <p style={{
+                      fontFamily: 'var(--font-vt323), monospace',
+                      fontSize: '26px',
+                      color: '#e8f1ff',
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                      marginBottom: '6px',
+                    }}>
+                      {roundResult.matchedAnswer}
+                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                      <TierBadge score={roundResult.score ?? 0} size={1.4} />
+                    </div>
+                    {!roundResult.exact && (
+                      <p style={{ color: '#7d93b8', fontSize: '15px', marginTop: '6px', letterSpacing: '0.04em' }}>
+                        MATCHED VIA FUZZY
+                      </p>
+                    )}
+                  </>
+                ) : answer === '—' ? (
+                  <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                    TIME'S UP
+                  </p>
+                ) : (
+                  <>
+                    <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: '4px' }}>
+                      NO MATCH
+                    </p>
+                    <p style={{ color: '#1b3050', fontSize: '17px', letterSpacing: '0.04em' }}>"{answer}"</p>
+                  </>
+                )}
+              </div>
+
+              {/* Round leaderboard */}
+              {roundLeaderboard.length > 0 && (
+                <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }}>
+                  <p style={{
+                    fontFamily: 'var(--font-vt323), monospace',
+                    fontSize: '15px',
+                    color: '#7d93b8',
+                    letterSpacing: '0.12em',
+                    textTransform: 'uppercase',
+                    padding: '8px 12px 6px',
+                    borderBottom: '1px solid #1b3050',
+                  }}>
+                    THIS STAGE
+                  </p>
+                  {roundLeaderboard.map((entry, i) => {
+                    const tierColors: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
+                    const tierColor = entry.score != null ? (tierColors[entry.score] ?? '#7d93b8') : '#1b3050'
+                    return (
+                      <div
+                        key={i}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '7px 12px 5px',
+                          borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'baseline', minWidth: 0 }}>
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: '#7d93b8', flexShrink: 0 }}>
+                            {entry.nickname.toUpperCase()}
+                          </span>
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {entry.answer.toUpperCase()}
+                          </span>
+                        </div>
+                        <span style={{
+                          fontFamily: 'var(--font-vt323), monospace',
+                          fontSize: '19px',
+                          color: tierColor,
+                          textShadow: entry.score != null ? `0 0 8px ${tierColor}60` : 'none',
+                          flexShrink: 0,
+                          marginLeft: '8px',
+                        }}>
+                          {entry.score != null ? `+${entry.score}` : '—'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Input or result */}
-        {!alreadySubmitted ? (
-          <div className="space-y-3">
-            <input
-              ref={inputRef}
-              className="w-full bg-zinc-800 rounded-xl px-4 py-4 text-white text-lg placeholder-zinc-600 outline-none focus:ring-2 focus:ring-indigo-500"
-              placeholder="your answer..."
-              value={answer}
-              onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value }}
-              onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-              disabled={submitting}
-              autoFocus
-            />
-            <button
-              onClick={handleSubmit}
-              disabled={!answer.trim() || submitting}
-              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-xl py-3 font-semibold transition-colors"
-            >
-              {submitting ? 'checking...' : 'submit'}
-            </button>
-          </div>
-        ) : (
-          <div className={`rounded-2xl p-5 ${roundResult.matched ? 'bg-green-900/40 border border-green-700' : 'bg-zinc-800/60 border border-zinc-700'}`}>
-            {roundResult.matched ? (
-              <>
-                <p className="text-green-400 font-bold text-xl mb-1">{roundResult.matchedAnswer}</p>
-                <p className="text-green-300 text-sm mb-1">
-                  {TIER_LABELS[roundResult.score ?? 0]} +{TIER_POINTS[roundResult.score ?? 0] ?? roundResult.score}
+        {/* Input / Next button dock */}
+        <div style={{ padding: '12px 20px 32px', borderTop: '1px solid #1b3050' }}>
+          {!alreadySubmitted ? (
+            fuzzyPending ? (
+              <div className="flex flex-col gap-3">
+                <p style={{
+                  fontFamily: 'var(--font-vt323), monospace',
+                  fontSize: '20px',
+                  color: '#e8f1ff',
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  textAlign: 'center',
+                }}>
+                  DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
                 </p>
-                {!roundResult.exact && (
-                  <p className="text-zinc-400 text-xs">matched "{answer}" via fuzzy</p>
-                )}
-              </>
-            ) : answer === '—' ? (
-              <p className="text-zinc-400 font-semibold">time's up — no answer</p>
-            ) : (
-              <p className="text-zinc-400 font-semibold">no match for "{answer}"</p>
-            )}
-            {!isLastRound ? (
-              <button
-                onClick={handleNext}
-                className="mt-4 w-full bg-indigo-600 hover:bg-indigo-500 rounded-xl py-2.5 font-semibold text-sm transition-colors"
-              >
-                next prompt →
-              </button>
-            ) : (
-              <p className="text-zinc-500 text-xs mt-3">waiting for results...</p>
-            )}
-          </div>
-        )}
-
-        {/* Players */}
-        <div className="mt-auto pt-8">
-          <div className="flex flex-wrap gap-2">
-            {members.map((m) => (
-              <div key={m.user_id} className="px-3 py-1.5 rounded-full text-sm bg-zinc-800 text-zinc-400">
-                {m.users.nickname}
+                <div className="flex gap-2">
+                  <button
+                    className="kp-btn-cyan"
+                    style={{ flex: 1 }}
+                    autoFocus
+                    onClick={async () => {
+                      // Re-submit with the corrected answer to get the real tier from Krillion
+                      const corrected = fuzzyPending.matchedAnswer
+                      setFuzzyPending(null)
+                      submittingRef.current = true
+                      setSubmitting(true)
+                      try {
+                        const res = await fetch('/api/room/submit', {
+                          method: 'POST',
+                          headers: { 'content-type': 'application/json' },
+                          body: JSON.stringify({
+                            roomId: id,
+                            userId: user!.id,
+                            answer: corrected,
+                            round: localRoundRef.current,
+                            timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
+                          }),
+                        })
+                        const data = await res.json()
+                        if (data.matched) {
+                          if (timerRef.current) clearInterval(timerRef.current)
+                          roundResultRef.current = data
+                          setRoundResult(data)
+                          setMyTotalScore((prev) => prev + (data.score ?? 0))
+                          loadRoundLeaderboard(localRoundRef.current)
+                        }
+                      } finally {
+                        setSubmitting(false)
+                        submittingRef.current = false
+                      }
+                    }}
+                  >
+                    YES
+                  </button>
+                  <button
+                    style={{
+                      flex: 1,
+                      fontFamily: 'var(--font-vt323), monospace',
+                      fontSize: '22px',
+                      letterSpacing: '0.08em',
+                      textTransform: 'uppercase',
+                      background: 'transparent',
+                      border: '2px solid #ff5d8f',
+                      color: '#ff5d8f',
+                      cursor: 'pointer',
+                      padding: '10px',
+                    }}
+                    onClick={() => {
+                      setFuzzyPending(null)
+                      setSubmitting(false)
+                      submittingRef.current = false
+                    }}
+                  >
+                    NO, RETRY
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
+            ) : (
+            <div className="flex flex-col gap-3">
+              {noMatchText && (
+                <p style={{
+                  fontFamily: 'var(--font-vt323), monospace',
+                  fontSize: '17px',
+                  color: '#ff5d8f',
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  textAlign: 'center',
+                }}>
+                  NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                </p>
+              )}
+              <input
+                ref={inputRef}
+                className="kp-input"
+                placeholder="YOUR ANSWER..."
+                value={answer}
+                onChange={(e) => {
+                  setAnswer(e.target.value)
+                  answerRef.current = e.target.value
+                  if (noMatchText) setNoMatchText(null)
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                disabled={submitting}
+                autoFocus
+              />
+              <button
+                className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
+                onClick={handleSubmit}
+                disabled={!answer.trim() || submitting}
+              >
+                {submitting ? 'CHECKING...' : 'DIVE'}
+              </button>
+            </div>
+            )
+          ) : !isLastRound ? (
+            <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
+              DESCEND
+            </button>
+          ) : (
+            <div className="text-center py-2">
+              <p className="kp-drift uppercase tracking-wider text-lg">
+                {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
+              </p>
+            </div>
+          )}
         </div>
       </main>
     )
   }
 
-  // REVEALED
+  // ── REVEALED (sync mode full results) ─────────────────────────────────────
   const rounds = Array.from({ length: totalRounds }, (_, i) => i + 1)
   const userTotals: Record<string, { nickname: string; total: number }> = {}
   submissions.forEach((s) => {
@@ -418,17 +1071,31 @@ function RoomPageInner() {
   const leaderboard = Object.entries(userTotals).sort(([, a], [, b]) => b.total - a.total)
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-white p-6 max-w-md mx-auto">
-      <h1 className="text-2xl font-bold mb-6">results</h1>
+    <main className="min-h-screen p-6 max-w-md mx-auto">
+      <div className="mb-8">
+        <h1 className="kp-pink text-5xl tracking-widest uppercase"
+          style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
+          RESULTS
+        </h1>
+      </div>
 
-      <div className="space-y-2 mb-8">
+      <div className="flex flex-col gap-2 mb-10">
         {leaderboard.map(([uid, { nickname, total }], i) => (
-          <div key={uid} className={`bg-zinc-900 rounded-2xl px-4 py-3 flex items-center justify-between ${uid === user?.id ? 'ring-1 ring-indigo-500' : ''}`}>
+          <div
+            key={uid}
+            className="flex items-center justify-between px-4 py-3"
+            style={{
+              background: '#101d33',
+              boxShadow: uid === user?.id
+                ? '0 0 0 1px #4de3ff60, inset 0 0 10px #4de3ff10'
+                : '0 0 0 1px #1b3050',
+            }}
+          >
             <div className="flex items-center gap-3">
-              <span className="text-zinc-500 w-5 text-sm">{i + 1}</span>
-              <span className="font-medium">{nickname}</span>
+              <span className="kp-drift text-xl" style={{ minWidth: '20px' }}>{i + 1}</span>
+              <span className="uppercase tracking-wider text-xl">{nickname}</span>
             </div>
-            <span className="text-lg font-bold text-indigo-400">{total} pts</span>
+            <span className="kp-pink text-2xl">{total} PTS</span>
           </div>
         ))}
       </div>
@@ -441,18 +1108,33 @@ function RoomPageInner() {
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
         return (
           <div key={r} className="mb-6">
-            <p className="text-zinc-500 text-xs uppercase tracking-wider mb-1">prompt {r}</p>
-            <p className="text-sm text-zinc-300 mb-2">{promptText}</p>
-            <div className="space-y-1.5">
+            <p className="kp-drift uppercase tracking-widest text-base mb-1">PROMPT {r}</p>
+            <p className="uppercase tracking-wider text-lg mb-3" style={{ color: '#7d93b8' }}>
+              {promptText}
+            </p>
+            <div className="flex flex-col gap-1">
               {roundSubs.map((s) => (
-                <div key={s.id} className={`flex justify-between items-center px-3 py-2 rounded-xl bg-zinc-900 text-sm ${s.user_id === user?.id ? 'ring-1 ring-indigo-500/50' : ''}`}>
+                <div
+                  key={s.id}
+                  className="flex justify-between items-center px-3 py-2"
+                  style={{
+                    background: '#0b1526',
+                    boxShadow: s.user_id === user?.id
+                      ? '0 0 0 1px #4de3ff40'
+                      : '0 0 0 1px #1b3050',
+                  }}
+                >
                   <div>
-                    <span className="font-medium mr-2">{s.nickname}</span>
-                    <span className="text-zinc-500">{s.matched_answer ?? <span className="text-zinc-600">— ({s.raw_answer})</span>}</span>
+                    <span className="uppercase tracking-wider text-lg mr-3">{s.nickname}</span>
+                    <span className="kp-drift text-lg">
+                      {s.matched_answer ? s.matched_answer.toUpperCase() : `(${s.raw_answer})`}
+                    </span>
                   </div>
-                  <span className="text-indigo-400 font-semibold text-xs">
-                    {s.score ? `${TIER_LABELS[s.score]} +${TIER_POINTS[s.score] ?? s.score}` : '—'}
-                  </span>
+                  {s.score ? (
+                    <TierBadge score={s.score} size={0.75} />
+                  ) : (
+                    <span className="kp-drift text-lg">—</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -460,8 +1142,12 @@ function RoomPageInner() {
         )
       })}
 
-      <button onClick={() => groupCode ? router.push(`/group/${groupCode}`) : router.back()} className="w-full mt-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl py-3 font-semibold transition-colors">
-        back to group
+      <button
+        className="kp-btn-cyan"
+        onClick={() => groupCode ? router.push(`/group/${groupCode}`) : router.back()}
+        style={{ marginTop: '16px' }}
+      >
+        BACK TO GROUP
       </button>
     </main>
   )
@@ -470,8 +1156,8 @@ function RoomPageInner() {
 export default function RoomPage() {
   return (
     <Suspense fallback={
-      <main className="min-h-screen bg-zinc-950 text-white flex items-center justify-center">
-        <p className="text-zinc-500">loading...</p>
+      <main className="min-h-screen flex items-center justify-center">
+        <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
       <RoomPageInner />

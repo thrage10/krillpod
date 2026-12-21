@@ -10,11 +10,25 @@ export function getLocalUser(): LocalUser | null {
   return raw ? JSON.parse(raw) : null
 }
 
-export async function createUser(nickname: string): Promise<LocalUser> {
+export async function createUser(nickname: string): Promise<LocalUser & { isReturning: boolean }> {
   const supabase = createClient()
+
+  // Look up existing user by nickname (case-insensitive)
+  const { data: existing } = await supabase
+    .from('users')
+    .select('id, nickname')
+    .ilike('nickname', nickname.trim())
+    .maybeSingle()
+
+  if (existing) {
+    const user = { id: existing.id, nickname: existing.nickname }
+    localStorage.setItem(USER_KEY, JSON.stringify(user))
+    return { ...user, isReturning: true }
+  }
+
   const { data, error } = await supabase
     .from('users')
-    .insert({ nickname })
+    .insert({ nickname: nickname.trim() })
     .select()
     .single()
 
@@ -22,7 +36,7 @@ export async function createUser(nickname: string): Promise<LocalUser> {
 
   const user = { id: data.id, nickname: data.nickname }
   localStorage.setItem(USER_KEY, JSON.stringify(user))
-  return user
+  return { ...user, isReturning: false }
 }
 
 export function clearLocalUser() {

@@ -1,26 +1,210 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --kp-abyss: #050a14;
+  --kp-shallow: #101d33;
+  --kp-deep: #0b1526;
+  --kp-foam: #e8f1ff;
+  --kp-drift: #7d93b8;
+  --kp-hairline: #1b3050;
+  --kp-cyan: #4de3ff;
+  --kp-pink: #ff5d8f;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--kp-abyss);
+  color: var(--kp-foam);
+  font-family: var(--font-vt323), 'Courier New', monospace;
+  font-size: 20px;
+}
+
+/* CRT scanline overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, #0000002e 0 1px, #0000 1px 3px);
+  opacity: 0.45;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* Pink pixel button — primary actions: get started, dive, create */
+.kp-btn-pink {
+  background: #ff5d8f;
+  color: #050a14;
+  font-family: var(--font-vt323), monospace;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  padding: 10px 20px 8px;
+  box-shadow: 0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 16px #ff5d8f73;
+  transition: box-shadow 0.15s, transform 0.1s;
+  display: block;
+  width: 100%;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.kp-btn-pink:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 28px #ff5d8faa;
+}
+
+.kp-btn-pink:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 2px #050a14, 0 1px 0 2px #7d1d3c, 0 0 16px #ff5d8f73;
+}
+
+.kp-btn-pink:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Cyan pixel button — navigation/flow: next, start, join */
+.kp-btn-cyan {
+  background: #101d33;
+  color: #e8f1ff;
+  font-family: var(--font-vt323), monospace;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  padding: 10px 24px 8px;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #4de3ff, 0 5px 0 6px #123048, 0 0 22px #4de3ff4d;
+  transition: box-shadow 0.15s, transform 0.1s;
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.kp-btn-cyan:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #4de3ff, 0 5px 0 6px #123048, 0 0 36px #4de3ff80;
+}
+
+.kp-btn-cyan:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #4de3ff, 0 2px 0 6px #123048, 0 0 22px #4de3ff4d;
+}
+
+.kp-btn-cyan:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Auto-width variant (for inline/row buttons) */
+.kp-btn-auto {
+  width: auto;
+  display: inline-block;
+}
+
+/* Krillion-style input */
+.kp-input {
+  background: #0b1526e6;
+  border: 2px solid #1b3050;
+  color: #e8f1ff;
+  caret-color: #ff5d8f;
+  font-family: var(--font-vt323), monospace;
+  font-size: 24px;
+  letter-spacing: 0.04em;
+  padding: 10px 14px 8px;
+  outline: none;
+  width: 100%;
+  transition: border-color 0.15s;
+}
+
+.kp-input:focus {
+  border-color: #ff5d8f;
+}
+
+.kp-input::placeholder {
+  color: #7d93b870;
+}
+
+/* Panel/card */
+.kp-panel {
+  background: #101d33ed;
+  box-shadow: 0 0 0 2px #1b3050, inset 0 0 20px #050a1480;
+}
+
+/* Cyan glow text (round numbers, depth) */
+.kp-cyan {
+  color: #4de3ff;
+  text-shadow: 0 0 12px #4de3ff8c;
+}
+
+/* Pink glow text (scores, results) */
+.kp-pink {
+  color: #ff5d8f;
+  text-shadow: 0 0 12px #ff5d8f80;
+}
+
+/* Muted secondary text */
+.kp-drift {
+  color: #7d93b8;
+}
+
+/* Title with signature glow shadow */
+.kp-title {
+  text-shadow: -4px 3px #ff5d8f, 4px -3px #4de3ffd9, 0 0 30px #4de3ff59;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
+/* ── Diving animations ──────────────────────────────────────────────────── */
+
+@keyframes kp-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes kp-float-glow {
+  0%, 100% { box-shadow: 0 0 0 1px #1b3050; }
+  50% { box-shadow: 0 0 0 1px #4de3ff50, 0 0 20px #4de3ff18; }
+}
+
+.kp-prompt-float {
+  animation: kp-float 3s ease-in-out infinite, kp-float-glow 3s ease-in-out infinite;
+  box-shadow: 0 0 0 1px #1b3050;
+}
+
+@keyframes kp-scan-sweep {
+  0%   { top: -100%; }
+  100% { top: 100%; }
+}
+
+.kp-btn-scanning::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -100%;
+  width: 100%;
+  height: 60%;
+  background: linear-gradient(to bottom, transparent 0%, #ffffff28 50%, transparent 100%);
+  animation: kp-scan-sweep 0.7s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes kp-dive-out {
+  0%   { opacity: 1; transform: translateY(0);    filter: brightness(1); }
+  30%  { opacity: 0.8; transform: translateY(10px); filter: brightness(1.5); }
+  100% { opacity: 0;   transform: translateY(32px); filter: brightness(2); }
+}
+
+@keyframes kp-dive-in {
+  0%   { opacity: 0; transform: translateY(-18px); }
+  65%  { opacity: 1; transform: translateY(3px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.kp-dive-out {
+  animation: kp-dive-out 0.35s ease-in forwards;
+  pointer-events: none;
+}
+
+.kp-dive-in {
+  animation: kp-dive-in 0.3s ease-out forwards;
 }
