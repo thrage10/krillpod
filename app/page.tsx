@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getLocalUser, createUser } from '@/lib/identity'
+import { syncLocalUser, createUser } from '@/lib/identity'
 import KrillLogo from '@/components/KrillLogo'
 
 export default function Home() {
@@ -12,7 +12,9 @@ export default function Home() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (getLocalUser()) router.replace('/groups')
+    syncLocalUser().then((user) => {
+      if (user) router.replace('/groups')
+    })
   }, [])
 
   const [isReturning, setIsReturning] = useState(false)

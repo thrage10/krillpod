@@ -62,9 +62,10 @@ export async function POST(req: Request) {
 
   if (!prompt) return NextResponse.json({ error: 'prompt not found' }, { status: 404 })
 
-  // Use userId as playerId; derive a stable runId from room+user
-  const playerId = userId
-  const runId = `${roomId.slice(0, 18)}-${userId.slice(0, 17)}`
+  // Scope playerId to room+user so each room session is independent in Krillion's tracking.
+  // Using just userId caused cross-room collisions: playing in group A blocked group B for the same user.
+  const playerId = `${roomId.slice(0, 18)}-${userId.slice(0, 17)}`
+  const runId = `${roomId.slice(0, 8)}-${userId.slice(0, 8)}`
 
   let krillion: { accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }
   try {

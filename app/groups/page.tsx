@@ -4,7 +4,7 @@ import { Suspense } from 'react'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { getLocalUser } from '@/lib/identity'
+import { getLocalUser, syncLocalUser } from '@/lib/identity'
 import type { Group } from '@/lib/types'
 import KrillLogo from '@/components/KrillLogo'
 
@@ -16,19 +16,22 @@ function GroupsPageInner() {
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
 
-  const user = getLocalUser()
+  const [user, setUser] = useState(getLocalUser())
 
   useEffect(() => {
-    if (!user) { router.push('/'); return }
-    loadGroups()
+    syncLocalUser().then((synced) => {
+      if (!synced) { router.push('/'); return }
+      setUser(synced)
+      loadGroups(synced.id)
+    })
   }, [])
 
-  async function loadGroups() {
+  async function loadGroups(userId: string) {
     const supabase = createClient()
     const { data } = await supabase
       .from('group_members')
       .select('groups(*)')
-      .eq('user_id', user!.id)
+      .eq('user_id', userId)
 
     const fetched: Group[] = (data ?? [])
       .map((r: any) => r.groups)
