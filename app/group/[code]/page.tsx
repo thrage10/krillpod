@@ -434,7 +434,7 @@ function GroupPageInner() {
       ) : (
         <div className="kp-panel p-5 mb-8">
           <p className="kp-drift uppercase tracking-wider text-lg">
-            TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK AFTER 5AM UTC.
+            TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
           </p>
         </div>
       )}
