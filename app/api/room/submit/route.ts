@@ -3,6 +3,8 @@
 // bank) is what actually scores each answer during a game.
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getPostHogServer } from '@/lib/posthog-server'
+import { logToPostHog } from '@/lib/posthog-logger'
 
 const KRILLION_SUBMIT = 'https://krillion.io/api/submit'
 
@@ -74,6 +76,7 @@ export async function POST(req: Request) {
   try {
     krillion = await krillionSubmit(prompt.prompt_date, prompt.krillion_prompt_id, answer, playerId, runId)
   } catch {
+    logToPostHog('warn', 'krillion scoring unavailable', { room_id: roomId, round, posthogDistinctId: userId })
     return NextResponse.json({ error: 'scoring unavailable' }, { status: 503 })
   }
 
@@ -132,6 +135,33 @@ export async function POST(req: Request) {
         .update({ current_round: round + 1, round_started_at: new Date().toISOString() })
         .eq('id', roomId)
     }
+  }
+
+  const posthog = getPostHogServer()
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: 'answer_submitted',
+      properties: {
+        room_id: roomId,
+        round,
+        score: pointScore,
+        time_ms: timeMsElapsed ?? null,
+        mode: room.mode,
+      },
+    })
+    if (isLastRound) {
+      posthog.capture({
+        distinctId: userId,
+        event: 'dive_completed',
+        properties: { room_id: roomId, round_count: promptIds.length, mode: room.mode },
+      })
+    }
+    await posthog.flush().catch(() => {})
+  }
+
+  if (isLastRound) {
+    logToPostHog('info', 'dive completed', { room_id: roomId, round_count: promptIds.length, posthogDistinctId: userId })
   }
 
   return NextResponse.json({

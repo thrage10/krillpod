@@ -11,7 +11,8 @@ import { Suspense } from 'react'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { getLocalUser, syncLocalUser } from '@/lib/identity'
+import posthog from 'posthog-js'
+import { getLocalUser, syncLocalUser, clearLocalUser } from '@/lib/identity'
 import type { Group } from '@/lib/types'
 import KrillLogo from '@/components/KrillLogo'
 
@@ -97,7 +98,7 @@ function MyGroupsListScreen() {
           HEY, {user?.nickname?.toUpperCase()}
         </p>
         <button
-          onClick={() => { localStorage.removeItem('krillpod_user'); router.replace('/') }}
+          onClick={() => { posthog.capture('user_switched'); clearLocalUser(); router.replace('/') }}
           style={{
             background: 'none',
             border: 'none',

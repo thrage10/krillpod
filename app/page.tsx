@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import posthog from 'posthog-js'
 import { syncLocalUser, createUser } from '@/lib/identity'
 import KrillLogo from '@/components/KrillLogo'
 
@@ -33,6 +34,7 @@ export default function LandingPage() {
     try {
       const result = await createUser(nickname.trim())
       setIsReturning(result.isReturning)
+      posthog.capture(result.isReturning ? 'user_logged_in' : 'user_signed_up')
       router.replace('/group')
     } catch (e: any) {
       setError(e?.message ?? 'something went wrong, try again')

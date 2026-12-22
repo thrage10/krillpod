@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getGameDate } from '@/lib/game-date'
+import { getPostHogServer } from '@/lib/posthog-server'
+import { logToPostHog } from '@/lib/posthog-logger'
 
 // POST /api/room — start today's game room for a group. Idempotent: if a room
 // already exists for this group + today's date, it returns that one instead of
@@ -87,6 +89,24 @@ export async function POST(req: Request) {
   }
 
   await supabase.from('room_members').insert({ room_id: room.id, user_id: hostId })
+
+  const posthog = getPostHogServer()
+  if (posthog) {
+    posthog.capture({
+      distinctId: hostId,
+      event: 'room_created',
+      properties: { room_id: room.id, group_id: groupId, mode, round_count: promptIds.length },
+    })
+    await posthog.flush().catch(() => {})
+  }
+
+  logToPostHog('info', 'room created', {
+    room_id: room.id,
+    group_id: groupId,
+    mode,
+    round_count: promptIds.length,
+    posthogDistinctId: hostId,
+  })
 
   return NextResponse.json(room)
 }

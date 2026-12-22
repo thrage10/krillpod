@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { getPostHogServer } from '@/lib/posthog-server'
 
 // POST /api/group/join — join by group name (case-insensitive)
 export async function POST(req: Request) {
@@ -20,6 +21,16 @@ export async function POST(req: Request) {
   await supabase
     .from('group_members')
     .upsert({ group_id: group.id, user_id: userId }, { onConflict: 'group_id,user_id', ignoreDuplicates: true })
+
+  const posthog = getPostHogServer()
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: 'group_joined',
+      properties: { group_id: group.id },
+    })
+    await posthog.flush().catch(() => {})
+  }
 
   return NextResponse.json(group)
 }
