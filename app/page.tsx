@@ -1,11 +1,18 @@
 'use client'
 
+/**
+ * Landing page — the app's front door.
+ * Route: /
+ * Asks for a nickname, creates/loads the local user, then sends them to their
+ * groups list (/group).
+ */
+
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { syncLocalUser, createUser } from '@/lib/identity'
 import KrillLogo from '@/components/KrillLogo'
 
-export default function Home() {
+export default function LandingPage() {
   const router = useRouter()
   const [nickname, setNickname] = useState('')
   const [loading, setLoading] = useState(false)

@@ -1,5 +1,12 @@
 'use client'
 
+/**
+ * My Groups list — the signed-in user's home base.
+ * Route: /group
+ * Lists the groups you belong to, plus forms to join an existing group or
+ * create a new one.
+ */
+
 import { Suspense } from 'react'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -8,7 +15,7 @@ import { getLocalUser, syncLocalUser } from '@/lib/identity'
 import type { Group } from '@/lib/types'
 import KrillLogo from '@/components/KrillLogo'
 
-function GroupsPageInner() {
+function MyGroupsListScreen() {
   const router = useRouter()
   const [groups, setGroups] = useState<Group[]>([])
   const [loading, setLoading] = useState(true)
@@ -196,14 +203,14 @@ function GroupsPageInner() {
   )
 }
 
-export default function GroupsPage() {
+export default function MyGroupsListPage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <GroupsPageInner />
+      <MyGroupsListScreen />
     </Suspense>
   )
 }

@@ -1,3 +1,6 @@
+// POST /api/room/submit — score a player's answer by calling Krillion's live
+// scoring API, then record the submission. This live call (not the stored answer
+// bank) is what actually scores each answer during a game.
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 

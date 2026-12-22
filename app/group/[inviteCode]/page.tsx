@@ -1,5 +1,12 @@
 'use client'
 
+/**
+ * Group Detail screen — one group's home page.
+ * Route: /group/[inviteCode]  (this URL is the shareable invite link)
+ * Shows TODAY'S GAME results, the member list, and the button to start or
+ * continue today's room for this group.
+ */
+
 import { Suspense } from 'react'
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -17,8 +24,8 @@ type TodayPlayer = {
   rounds: { promptText: string; answer: string | null; score: number | null }[]
 }
 
-function GroupPageInner() {
-  const { code } = useParams<{ code: string }>()
+function GroupDetailScreen() {
+  const { inviteCode } = useParams<{ inviteCode: string }>()
   const router = useRouter()
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<{ nickname: string }[]>([])
@@ -37,7 +44,7 @@ function GroupPageInner() {
   useEffect(() => {
     if (!user) { router.push('/'); return }
     loadGroup()
-  }, [code])
+  }, [inviteCode])
 
   async function loadGroup() {
     const supabase = createClient()
@@ -45,7 +52,7 @@ function GroupPageInner() {
     const { data: g } = await supabase
       .from('groups')
       .select()
-      .eq('invite_code', code)
+      .eq('invite_code', inviteCode)
       .single()
 
     if (!g) { router.push('/'); return }
@@ -483,14 +490,14 @@ function GroupPageInner() {
   )
 }
 
-export default function GroupPage() {
+export default function GroupDetailPage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <GroupPageInner />
+      <GroupDetailScreen />
     </Suspense>
   )
 }

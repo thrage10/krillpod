@@ -1,10 +1,16 @@
 'use client'
 
+/**
+ * Create Group page — the new-group form.
+ * Route: /group/new
+ * Creates a group, then redirects to that group's detail page (/group/[inviteCode]).
+ */
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getLocalUser } from '@/lib/identity'
 
-export default function NewGroup() {
+export default function CreateGroupPage() {
   const router = useRouter()
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)

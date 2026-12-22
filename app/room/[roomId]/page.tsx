@@ -1,5 +1,12 @@
 'use client'
 
+/**
+ * Room Game screen — the live, timed Krillion game for one room.
+ * Route: /room/[roomId]
+ * Runs the rounds, countdown timer, live scoring, and the post-game
+ * "dive complete" recap screen.
+ */
+
 import { Suspense } from 'react'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -342,8 +349,8 @@ function DiveDepthChart({ rounds }: { rounds: PostgameRound[] }) {
   )
 }
 
-function RoomPageInner() {
-  const { id } = useParams<{ id: string }>()
+function RoomGameScreen() {
+  const { roomId } = useParams<{ roomId: string }>()
   const router = useRouter()
   const user = getLocalUser()
 
@@ -386,7 +393,7 @@ function RoomPageInner() {
     const { data } = await supabase
       .from('submissions')
       .select('user_id, score, users(nickname)')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
 
     if (!data) return
 
@@ -407,14 +414,14 @@ function RoomPageInner() {
       .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
 
     setCompletedLeaderboard(completed)
-  }, [id])
+  }, [roomId])
 
   const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
     const supabase = createClient()
     const { data } = await supabase
       .from('submissions')
       .select('user_id, raw_answer, matched_answer, score, users(nickname)')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
       .eq('round', roundNum)
 
     if (!data) return
@@ -433,7 +440,7 @@ function RoomPageInner() {
     const { data: cumSubs } = await supabase
       .from('submissions')
       .select('user_id, score, users(nickname)')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
       .lte('round', roundNum)
 
     if (cumSubs) {
@@ -452,7 +459,7 @@ function RoomPageInner() {
       })
       setMemberDepths(depths)
     }
-  }, [id])
+  }, [roomId])
 
   const loadPostgame = useCallback(async () => {
     if (!room || !user) return
@@ -464,7 +471,7 @@ function RoomPageInner() {
     const { data: userSubs } = await supabase
       .from('submissions')
       .select('round, matched_answer, raw_answer, score')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
       .eq('user_id', user.id)
     const subsByRound: Record<number, { answer: string | null; score: number | null }> = {}
     ;(userSubs ?? []).forEach((s: any) => {
@@ -484,7 +491,7 @@ function RoomPageInner() {
       }
     })
     setPostgameData(pgData)
-  }, [id, room, user])
+  }, [roomId, room, user])
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
@@ -526,7 +533,7 @@ function RoomPageInner() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        roomId: id,
+        roomId: roomId,
         userId: user!.id,
         answer: currentAnswer || '—',
         round: localRoundRef.current,
@@ -547,7 +554,7 @@ function RoomPageInner() {
     setSubmitting(false)
     submittingRef.current = false
     loadRoundLeaderboard(localRoundRef.current)
-  }, [id, user, loadRoundLeaderboard])
+  }, [roomId, user, loadRoundLeaderboard])
 
   // Trigger async leaderboard when last round is submitted
   useEffect(() => {
@@ -580,7 +587,7 @@ function RoomPageInner() {
       const { data: r } = await supabase
         .from('rooms')
         .select('*')
-        .eq('id', id)
+        .eq('id', roomId)
         .single()
 
       if (!r) { router.push('/'); return }
@@ -614,7 +621,7 @@ function RoomPageInner() {
         const { data: userSubs } = await supabase
           .from('submissions')
           .select('round, score')
-          .eq('room_id', id)
+          .eq('room_id', roomId)
           .eq('user_id', user.id)
         const completedCount = (userSubs ?? []).length
         const totalScore = (userSubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0)
@@ -642,7 +649,7 @@ function RoomPageInner() {
       // Auto-join async rooms — no lobby gate needed (also covers revealed rooms for late joiners)
       if (r.mode === 'async' && (r.status === 'active' || r.status === 'revealed')) {
         await supabase.from('room_members').upsert(
-          { room_id: id, user_id: user!.id },
+          { room_id: roomId, user_id: user!.id },
           { onConflict: 'room_id,user_id', ignoreDuplicates: true }
         )
       }
@@ -652,8 +659,8 @@ function RoomPageInner() {
       if (cancelled) return
 
       channel = supabase
-        .channel(`room:${id}`)
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${id}` }, (payload) => {
+        .channel(`room:${roomId}`)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` }, (payload) => {
           const updated = payload.new as Room
           roomRef.current = updated
           setRoom(updated)
@@ -673,11 +680,11 @@ function RoomPageInner() {
             loadSubmissions(supabase)
           }
         })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${id}` }, () => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${roomId}` }, () => {
           loadMembers(supabase)
         })
         // Refresh round leaderboard and game-complete leaderboard on new submissions
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `room_id=eq.${id}` }, (payload) => {
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `room_id=eq.${roomId}` }, (payload) => {
           const newSub = payload.new as any
           if (roundResultRef.current && newSub.round === localRoundRef.current) {
             loadRoundLeaderboard(localRoundRef.current)
@@ -694,13 +701,13 @@ function RoomPageInner() {
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [id, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
+  }, [roomId, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
 
   async function loadMembers(supabase: ReturnType<typeof createClient>) {
     const { data } = await supabase
       .from('room_members')
       .select('user_id, status, users(nickname)')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
     setMembers((data ?? []) as unknown as RoomMember[])
   }
 
@@ -708,7 +715,7 @@ function RoomPageInner() {
     const { data } = await supabase
       .from('submissions')
       .select('*, users(nickname)')
-      .eq('room_id', id)
+      .eq('room_id', roomId)
       .order('round', { ascending: true })
       .order('score', { ascending: false })
     setSubmissions((data ?? []).map((s: any) => ({ ...s, nickname: s.users?.nickname ?? '?' })))
@@ -717,7 +724,7 @@ function RoomPageInner() {
   async function handleJoin() {
     const supabase = createClient()
     await supabase.from('room_members').upsert(
-      { room_id: id, user_id: user!.id },
+      { room_id: roomId, user_id: user!.id },
       { onConflict: 'room_id,user_id', ignoreDuplicates: true }
     )
     await loadMembers(supabase)
@@ -729,7 +736,7 @@ function RoomPageInner() {
     await supabase
       .from('rooms')
       .update({ status: 'active', started_at: now, round_started_at: now })
-      .eq('id', id)
+      .eq('id', roomId)
   }
 
   async function handleSubmit() {
@@ -742,7 +749,7 @@ function RoomPageInner() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        roomId: id,
+        roomId: roomId,
         userId: user!.id,
         answer: answerRef.current.trim(),
         round: localRoundRef.current,
@@ -1227,7 +1234,7 @@ function RoomPageInner() {
                           method: 'POST',
                           headers: { 'content-type': 'application/json' },
                           body: JSON.stringify({
-                            roomId: id,
+                            roomId: roomId,
                             userId: user!.id,
                             answer: corrected,
                             round: localRoundRef.current,
@@ -1404,14 +1411,14 @@ function RoomPageInner() {
   )
 }
 
-export default function RoomPage() {
+export default function RoomGamePage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <RoomPageInner />
+      <RoomGameScreen />
     </Suspense>
   )
 }

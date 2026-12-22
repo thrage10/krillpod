@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getGameDate } from '@/lib/game-date'
 
+// POST /api/room — start today's game room for a group. Idempotent: if a room
+// already exists for this group + today's date, it returns that one instead of
+// creating a duplicate.
 export async function POST(req: Request) {
   const { groupId, mode, deadline, hostId } = await req.json()
   if (!groupId || !mode || !hostId) {
