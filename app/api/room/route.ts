@@ -11,6 +11,24 @@ export async function POST(req: Request) {
   const supabase = await createClient()
   const gameDate = getGameDate()
 
+  // One room per group per day: if today's room already exists, return it instead of
+  // creating a duplicate (idempotent). Guards against a user starting a dive twice.
+  const { data: existingRoom } = await supabase
+    .from('rooms')
+    .select()
+    .eq('group_id', groupId)
+    .eq('prompt_date', gameDate)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+
+  if (existingRoom) {
+    await supabase
+      .from('room_members')
+      .upsert({ room_id: existingRoom.id, user_id: hostId }, { onConflict: 'room_id,user_id', ignoreDuplicates: true })
+    return NextResponse.json(existingRoom)
+  }
+
   // Fetch all prompt IDs for today
   const { data: prompts } = await supabase
     .from('prompts')
@@ -44,7 +62,27 @@ export async function POST(req: Request) {
     .select()
     .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) {
+    // Concurrent request already created today's room (unique violation on
+    // group_id + prompt_date) — return the existing room instead of failing.
+    if (error.code === '23505') {
+      const { data: raced } = await supabase
+        .from('rooms')
+        .select()
+        .eq('group_id', groupId)
+        .eq('prompt_date', gameDate)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle()
+      if (raced) {
+        await supabase
+          .from('room_members')
+          .upsert({ room_id: raced.id, user_id: hostId }, { onConflict: 'room_id,user_id', ignoreDuplicates: true })
+        return NextResponse.json(raced)
+      }
+    }
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
 
   await supabase.from('room_members').insert({ room_id: room.id, user_id: hostId })
 
