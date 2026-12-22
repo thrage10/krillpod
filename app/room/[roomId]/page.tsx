@@ -8,7 +8,7 @@
  */
 
 import { Suspense } from 'react'
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
@@ -21,10 +21,15 @@ const ROUND_SECONDS = 28
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { nickname: string; total: number }
-type PostgameRound = { round: number; promptText: string; userAnswer: string | null; userScore: number | null; answers: Answer[]; expanded: boolean }
+type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
+type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
 type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
 
 const TIER_ORDER = [10, 30, 60, 80, 100] as const
+
+// Answer banks can hold 30k+ entries, so only this many per tier are put on the page.
+// Search still covers the full bank.
+const MAX_ANSWERS_PER_TIER = 200
 
 const TIER_COLORS: Record<number, string> = {
   10: '#4a7c59',
@@ -349,6 +354,93 @@ function DiveDepthChart({ rounds }: { rounds: PostgameRound[] }) {
   )
 }
 
+// Browsable list of every known answer to one prompt, grouped by tier.
+function AnswerBank({ bank, search, onSearch, onRetry, userAnswer }: {
+  bank: AnswerBankState | undefined; search: string; onSearch: (q: string) => void; onRetry: () => void; userAnswer: string | null
+}) {
+  const answers = bank?.status === 'ready' ? bank.answers : null
+  const mine = userAnswer?.toLowerCase()
+
+  const byTier = useMemo(() => {
+    const q = search.toLowerCase()
+    const tiers: Record<number, Answer[]> = {}
+    TIER_ORDER.forEach(t => { tiers[t] = [] })
+    answers?.forEach(a => {
+      const name = a.name.toLowerCase()
+      if (!tiers[a.score] || (q && !name.includes(q))) return
+      // The player's own answer goes first so the per-tier cap never hides it
+      if (name === mine) tiers[a.score].unshift(a)
+      else tiers[a.score].push(a)
+    })
+    return tiers
+  }, [answers, search, mine])
+
+  const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
+
+  if (bank?.status === 'error') {
+    return <button className="kp-btn-cyan" onClick={onRetry}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
+  }
+  if (!answers) return <p style={noteStyle}>LOADING ANSWERS...</p>
+  if (answers.length === 0) return <p style={noteStyle}>ANSWER BANK UNAVAILABLE</p>
+
+  return (
+    <>
+      <input
+        className="kp-input"
+        placeholder="SEARCH ANSWERS..."
+        value={search}
+        onChange={(e) => onSearch(e.target.value)}
+        style={{ marginBottom: '12px', fontSize: '16px' }}
+      />
+      {TIER_ORDER.map(tier => {
+        const tierAnswers = byTier[tier]
+        if (tierAnswers.length === 0) return null
+        const hidden = tierAnswers.length - MAX_ANSWERS_PER_TIER
+        return (
+          <div key={tier} style={{ marginBottom: '12px' }}>
+            <p style={{
+              fontFamily: 'var(--font-vt323), monospace',
+              fontSize: '13px',
+              color: '#7d93b8',
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+              marginBottom: '6px',
+              borderBottom: '1px solid #1b3050',
+              paddingBottom: '4px',
+            }}>
+              {TIER_LABELS[tier]} — +{TIER_POINTS[tier]} PTS
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+              {tierAnswers.slice(0, MAX_ANSWERS_PER_TIER).map(a => {
+                const isMyAnswer = a.name.toLowerCase() === mine
+                return (
+                  <span key={a.name} style={{
+                    fontFamily: 'var(--font-vt323), monospace',
+                    fontSize: '14px',
+                    letterSpacing: '0.03em',
+                    textTransform: 'uppercase',
+                    padding: '2px 7px',
+                    background: isMyAnswer ? '#0d2a2a' : '#0b1526',
+                    color: isMyAnswer ? '#4de3ff' : '#7d93b8',
+                    boxShadow: isMyAnswer ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050',
+                  }}>
+                    {a.name}
+                  </span>
+                )
+              })}
+            </div>
+            {hidden > 0 && (
+              <p style={{ ...noteStyle, fontSize: '13px', marginTop: '6px' }}>
+                +{hidden.toLocaleString()} MORE — SEARCH TO FIND THEM
+              </p>
+            )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
 function RoomGameScreen() {
   const { roomId } = useParams<{ roomId: string }>()
   const router = useRouter()
@@ -373,6 +465,8 @@ function RoomGameScreen() {
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [justEnteredRound, setJustEnteredRound] = useState(false)
   const [postgameData, setPostgameData] = useState<PostgameRound[]>([])
+  const [postgameError, setPostgameError] = useState(false)
+  const [answerBanks, setAnswerBanks] = useState<Record<string, AnswerBankState>>({})
   const [answerSearch, setAnswerSearch] = useState<Record<number, string>>({})
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'done'>('idle')
   const [descentFromDepth, setDescentFromDepth] = useState(0)
@@ -385,6 +479,8 @@ function RoomGameScreen() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const isGameCompleteRef = useRef(false)
+  const postgameRequestedRef = useRef(false)
+  const requestedBanksRef = useRef(new Set<string>())
   const totalRoundsRef = useRef(7)
   const roomRef = useRef<Room | null>(null)
 
@@ -461,37 +557,46 @@ function RoomGameScreen() {
     }
   }, [roomId])
 
+  // The dive chart and per-round breakdown need only the player's own scores.
+  // Answer banks are megabytes per game, so they load separately (loadAnswerBank).
   const loadPostgame = useCallback(async () => {
     if (!room || !user) return
+    setPostgameError(false)
     const supabase = createClient()
-    const { data: prompts } = await supabase
-      .from('prompts')
-      .select('id, prompt_text, answers')
-      .in('id', room.prompt_ids ?? [])
-    const { data: userSubs } = await supabase
+    const { data: userSubs, error } = await supabase
       .from('submissions')
       .select('round, matched_answer, raw_answer, score')
       .eq('room_id', roomId)
       .eq('user_id', user.id)
-    const subsByRound: Record<number, { answer: string | null; score: number | null }> = {}
-    ;(userSubs ?? []).forEach((s: any) => {
-      subsByRound[s.round] = { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score }
-    })
-    const pgData: PostgameRound[] = (room.prompt_ids ?? []).map((promptId, idx) => {
-      const round = idx + 1
-      const prompt = (prompts ?? []).find((p: any) => p.id === promptId)
-      const sub = subsByRound[round]
+    if (error) { setPostgameError(true); return }
+    setPostgameData((room.prompt_ids ?? []).map((promptId, idx) => {
+      const sub = userSubs.find((s) => s.round === idx + 1)
       return {
-        round,
-        promptText: prompt?.prompt_text ?? '',
-        userAnswer: sub?.answer ?? null,
+        round: idx + 1,
+        promptId,
+        userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
         userScore: sub?.score ?? null,
-        answers: (prompt?.answers ?? []) as Answer[],
         expanded: false,
       }
-    })
-    setPostgameData(pgData)
+    }))
   }, [roomId, room, user])
+
+  // Fetch one prompt's answer bank the first time its row is expanded.
+  const loadAnswerBank = useCallback(async (promptId: string) => {
+    if (requestedBanksRef.current.has(promptId)) return
+    requestedBanksRef.current.add(promptId)
+    setAnswerBanks(prev => ({ ...prev, [promptId]: { status: 'loading' } }))
+    const { data, error } = await createClient()
+      .from('prompts')
+      .select('answers')
+      .eq('id', promptId)
+      .single()
+    if (error) requestedBanksRef.current.delete(promptId) // allow a retry
+    setAnswerBanks(prev => ({
+      ...prev,
+      [promptId]: error ? { status: 'error' } : { status: 'ready', answers: (data.answers ?? []) as Answer[] },
+    }))
+  }, [])
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
@@ -564,17 +669,16 @@ function RoomGameScreen() {
     if (descentPhase === 'animating') return
     isGameCompleteRef.current = true
     setIsGameComplete(true)
-    loadCompletedPlayers()
-    loadPostgame()
-  }, [roundResult, room, localRound, loadCompletedPlayers, loadPostgame, descentPhase])
+  }, [roundResult, room, localRound, descentPhase])
 
-  // Load postgame data when navigating back to an already-completed room
+  // Load postgame data once, whether the player just finished or came back to a completed room
   useEffect(() => {
-    if (isGameComplete && room && postgameData.length === 0) {
+    if (isGameComplete && room && !postgameRequestedRef.current) {
+      postgameRequestedRef.current = true
       loadPostgame()
       loadCompletedPlayers()
     }
-  }, [isGameComplete, room, postgameData.length, loadPostgame, loadCompletedPlayers])
+  }, [isGameComplete, room, loadPostgame, loadCompletedPlayers])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -869,7 +973,7 @@ function RoomGameScreen() {
   // revealed room would otherwise land on the sync results screen.
   if (room.mode === 'async' && isGameComplete) {
       return (
-        <main className="min-h-screen p-6 max-w-md mx-auto">
+        <main className="min-h-screen p-6 w-full max-w-md mx-auto">
           <div className="mb-6">
             <h1 className="kp-pink text-4xl tracking-widest uppercase"
               style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
@@ -887,23 +991,23 @@ function RoomGameScreen() {
           <div className="mb-6">
             <p className="kp-drift uppercase tracking-widest text-base mb-3">YOUR DIVE</p>
             {postgameData.length === 0 ? (
-              <p className="kp-drift uppercase tracking-wider text-base">LOADING...</p>
+              postgameError ? (
+                <button className="kp-btn-cyan" onClick={loadPostgame}>COULDN&apos;T LOAD YOUR DIVE — RETRY</button>
+              ) : (
+                <p className="kp-drift uppercase tracking-wider text-base">LOADING...</p>
+              )
             ) : postgameData.map((item) => {
               const tierPts = TIER_POINTS[item.userScore ?? 0] ?? 0
               const tierLabel = TIER_LABELS[item.userScore ?? 0] ?? ''
               const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
-              const sq = answerSearch[item.round] ?? ''
-              const filteredAnswers = item.answers.filter(a =>
-                !sq || a.name.toLowerCase().includes(sq.toLowerCase())
-              )
-              const byTier: Record<number, Answer[]> = {}
-              TIER_ORDER.forEach(t => { byTier[t] = [] })
-              filteredAnswers.forEach(a => { if (byTier[a.score]) byTier[a.score].push(a) })
 
               return (
                 <div key={item.round} style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '8px' }}>
                   <button
-                    onClick={() => setPostgameData(prev => prev.map(r => r.round === item.round ? { ...r, expanded: !r.expanded } : r))}
+                    onClick={() => {
+                      if (!item.expanded) loadAnswerBank(item.promptId)
+                      setPostgameData(prev => prev.map(r => r.round === item.round ? { ...r, expanded: !r.expanded } : r))
+                    }}
                     style={{
                       width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                       padding: '10px 14px', background: 'none', border: 'none', cursor: 'pointer',
@@ -915,7 +1019,7 @@ function RoomGameScreen() {
                         PROMPT {item.round}
                       </span>
                       <span style={{ fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', textTransform: 'uppercase', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
-                        {item.promptText}
+                        {promptTexts[item.promptId] ?? ''}
                       </span>
                       {item.userAnswer && (
                         <span style={{ fontSize: '14px', color: '#4de3ff', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
@@ -944,56 +1048,13 @@ function RoomGameScreen() {
 
                   {item.expanded && (
                     <div style={{ borderTop: '1px solid #1b3050', padding: '12px 14px' }}>
-                      <input
-                        className="kp-input"
-                        placeholder="SEARCH ANSWERS..."
-                        value={sq}
-                        onChange={(e) => setAnswerSearch(prev => ({ ...prev, [item.round]: e.target.value }))}
-                        style={{ marginBottom: '12px', fontSize: '16px' }}
+                      <AnswerBank
+                        bank={answerBanks[item.promptId]}
+                        search={answerSearch[item.round] ?? ''}
+                        onSearch={(q) => setAnswerSearch(prev => ({ ...prev, [item.round]: q }))}
+                        onRetry={() => loadAnswerBank(item.promptId)}
+                        userAnswer={item.userAnswer}
                       />
-                      {item.answers.length === 0 ? (
-                        <p style={{ color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                          ANSWER BANK UNAVAILABLE
-                        </p>
-                      ) : TIER_ORDER.map(tier => {
-                        const tierAnswers = byTier[tier]
-                        if (!tierAnswers || tierAnswers.length === 0) return null
-                        return (
-                          <div key={tier} style={{ marginBottom: '12px' }}>
-                            <p style={{
-                              fontFamily: 'var(--font-vt323), monospace',
-                              fontSize: '13px',
-                              color: '#7d93b8',
-                              letterSpacing: '0.1em',
-                              textTransform: 'uppercase',
-                              marginBottom: '6px',
-                              borderBottom: '1px solid #1b3050',
-                              paddingBottom: '4px',
-                            }}>
-                              {TIER_LABELS[tier]} — +{TIER_POINTS[tier]} PTS
-                            </p>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                              {tierAnswers.map(a => {
-                                const isMyAnswer = a.name.toLowerCase() === item.userAnswer?.toLowerCase()
-                                return (
-                                  <span key={a.name} style={{
-                                    fontFamily: 'var(--font-vt323), monospace',
-                                    fontSize: '14px',
-                                    letterSpacing: '0.03em',
-                                    textTransform: 'uppercase',
-                                    padding: '2px 7px',
-                                    background: isMyAnswer ? '#0d2a2a' : '#0b1526',
-                                    color: isMyAnswer ? '#4de3ff' : '#7d93b8',
-                                    boxShadow: isMyAnswer ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050',
-                                  }}>
-                                    {a.name}
-                                  </span>
-                                )
-                              })}
-                            </div>
-                          </div>
-                        )
-                      })}
                     </div>
                   )}
                 </div>
@@ -1331,7 +1392,7 @@ function RoomGameScreen() {
   const leaderboard = Object.entries(userTotals).sort(([, a], [, b]) => b.total - a.total)
 
   return (
-    <main className="min-h-screen p-6 max-w-md mx-auto">
+    <main className="min-h-screen p-6 w-full max-w-md mx-auto">
       <div className="mb-8">
         <h1 className="kp-pink text-5xl tracking-widest uppercase"
           style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
