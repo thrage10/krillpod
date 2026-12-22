@@ -19,6 +19,7 @@ import KrillLogo from '@/components/KrillLogo'
 
 type TodayPlayer = {
   nickname: string
+  userId: string
   total: number
   roomId: string | null
   rounds: { promptText: string; answer: string | null; score: number | null }[]
@@ -215,10 +216,10 @@ function GroupDetailScreen() {
       promptMap[p.id] = p.prompt_text ?? ''
     }
 
-    const byUser: Record<string, { nickname: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
+    const byUser: Record<string, { nickname: string; userId: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
     for (const s of subsArr) {
       const uid = s.user_id
-      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', total: 0, roomId: s.room_id ?? null, subsByRound: {} }
+      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
       byUser[uid].total += s.score ?? 0
       // Keep first submission per round in case of duplicates
       if (!byUser[uid].subsByRound[s.round]) {
@@ -232,8 +233,9 @@ function GroupDetailScreen() {
     setTodayPlayers(
       Object.values(byUser)
         .sort((a, b) => b.total - a.total)
-        .map(({ nickname, total, roomId, subsByRound }) => ({
+        .map(({ nickname, userId, total, roomId, subsByRound }) => ({
           nickname,
+          userId,
           total,
           roomId,
           rounds: promptIds.map((pid: string, idx: number) => {
@@ -352,7 +354,7 @@ function GroupDetailScreen() {
               ...todayPlayers.map(p => ({ ...p, played: true as const })),
               ...members
                 .filter(m => !playedSet.has(m.nickname.toLowerCase()))
-                .map(m => ({ nickname: m.nickname, total: 0, roomId: null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
+                .map(m => ({ nickname: m.nickname, userId: '', total: 0, roomId: null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
             ]
             const numRounds = todayPlayers[0]?.rounds.length ?? 0
 
@@ -391,7 +393,7 @@ function GroupDetailScreen() {
                         <tr key={row.nickname} style={{ background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
                           <td
                             style={{ ...stickyCell, background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', padding: '8px 12px', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined, cursor: row.played && row.roomId ? 'pointer' : undefined }}
-                            onClick={row.played && row.roomId ? () => router.push(`/room/${row.roomId}`) : undefined}
+                            onClick={row.played && row.roomId ? () => router.push(`/room/${row.roomId}?view=${row.userId}`) : undefined}
                           >
                             {row.played ? `#${ri + 1} ` : ''}{row.nickname}
                           </td>

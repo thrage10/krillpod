@@ -9,7 +9,7 @@
 
 import { Suspense } from 'react'
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import type { Room, Submission, Answer } from '@/lib/types'
@@ -295,13 +295,13 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, onComplete }:
   )
 }
 
-function DiveDepthChart({ rounds }: { rounds: PostgameRound[] }) {
+function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound[]; title?: string }) {
   const MAX_D = 1000
   const H = 170
   const DEPTH_MARKS = [0, 250, 500, 750, 1000]
   return (
     <div style={{ padding: '16px 14px 12px', background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '24px' }}>
-      <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>YOUR DIVE</div>
+      <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>{title}</div>
       <div style={{ display: 'flex' }}>
         {/* Y-axis labels */}
         <div style={{ width: '38px', flexShrink: 0, position: 'relative', height: H + 22 }}>
@@ -445,6 +445,12 @@ function RoomGameScreen() {
   const { roomId } = useParams<{ roomId: string }>()
   const router = useRouter()
   const user = getLocalUser()
+  // ?view=<userId> opens this room as a read-only recap of that player's dive
+  // (used when you click someone's score in a group's TODAY'S GAME table), rather
+  // than joining/starting a dive yourself.
+  const searchParams = useSearchParams()
+  const viewUserId = searchParams.get('view')
+  const isViewingOther = !!viewUserId && viewUserId !== user?.id
 
   const [room, setRoom] = useState<Room | null>(null)
   const [groupCode, setGroupCode] = useState<string | null>(null)
@@ -466,6 +472,7 @@ function RoomGameScreen() {
   const [justEnteredRound, setJustEnteredRound] = useState(false)
   const [postgameData, setPostgameData] = useState<PostgameRound[]>([])
   const [postgameError, setPostgameError] = useState(false)
+  const [viewNickname, setViewNickname] = useState<string | null>(null)
   const [answerBanks, setAnswerBanks] = useState<Record<string, AnswerBankState>>({})
   const [answerSearch, setAnswerSearch] = useState<Record<number, string>>({})
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'done'>('idle')
@@ -563,12 +570,15 @@ function RoomGameScreen() {
     if (!room || !user) return
     setPostgameError(false)
     const supabase = createClient()
+    // In view mode show the clicked player's dive; otherwise the current user's.
+    const targetUserId = viewUserId ?? user.id
     const { data: userSubs, error } = await supabase
       .from('submissions')
       .select('round, matched_answer, raw_answer, score')
       .eq('room_id', roomId)
-      .eq('user_id', user.id)
+      .eq('user_id', targetUserId)
     if (error) { setPostgameError(true); return }
+    setMyTotalScore(userSubs.reduce((sum, s) => sum + (s.score ?? 0), 0))
     setPostgameData((room.prompt_ids ?? []).map((promptId, idx) => {
       const sub = userSubs.find((s) => s.round === idx + 1)
       return {
@@ -579,7 +589,7 @@ function RoomGameScreen() {
         expanded: false,
       }
     }))
-  }, [roomId, room, user])
+  }, [roomId, room, user, viewUserId])
 
   // Fetch one prompt's answer bank the first time its row is expanded.
   const loadAnswerBank = useCallback(async (promptId: string) => {
@@ -718,6 +728,25 @@ function RoomGameScreen() {
 
       if (cancelled) return
 
+      // View-only recap of a clicked player's dive: show their completed results,
+      // don't start a timer, join the room, or begin a dive. Setting isGameComplete
+      // triggers the postgame loader (which reads viewUserId's submissions).
+      if (viewUserId) {
+        const { data: vu } = await supabase
+          .from('users')
+          .select('nickname')
+          .eq('id', viewUserId)
+          .single()
+        if (cancelled) return
+        if (vu) setViewNickname(vu.nickname)
+        roomRef.current = r
+        setRoom(r)
+        isGameCompleteRef.current = true
+        setIsGameComplete(true)
+        await loadMembers(supabase)
+        return
+      }
+
       // For async rooms, start the user at their own first unanswered round,
       // not the server's current_round (which advances as others finish).
       let userStartRound = r.mode === 'sync' ? (r.current_round ?? 1) : 1
@@ -805,7 +834,7 @@ function RoomGameScreen() {
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [roomId, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
+  }, [roomId, viewUserId, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
 
   async function loadMembers(supabase: ReturnType<typeof createClient>) {
     const { data } = await supabase
@@ -977,19 +1006,19 @@ function RoomGameScreen() {
           <div className="mb-6">
             <h1 className="kp-pink text-4xl tracking-widest uppercase"
               style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
-              DIVE COMPLETE
+              {isViewingOther ? 'DIVE RECAP' : 'DIVE COMPLETE'}
             </h1>
             <p className="kp-drift tracking-wider uppercase text-lg mt-1">
-              YOUR SCORE: <span className="kp-pink">{myTotalScore} PTS</span>
+              {isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S SCORE` : 'YOUR SCORE'}: <span className="kp-pink">{myTotalScore} PTS</span>
             </p>
           </div>
 
           {/* Prompt score icons — one per round */}
-          {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} />}
+          {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} title={isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'} />}
 
           {/* Per-round breakdown */}
           <div className="mb-6">
-            <p className="kp-drift uppercase tracking-widest text-base mb-3">YOUR DIVE</p>
+            <p className="kp-drift uppercase tracking-widest text-base mb-3">{isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'}</p>
             {postgameData.length === 0 ? (
               postgameError ? (
                 <button className="kp-btn-cyan" onClick={loadPostgame}>COULDN&apos;T LOAD YOUR DIVE — RETRY</button>
