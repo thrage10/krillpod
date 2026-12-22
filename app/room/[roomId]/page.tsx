@@ -1105,7 +1105,8 @@ function RoomGameScreen() {
         <div style={{ flex: 1, zIndex: 1, position: 'relative', display: 'flex', alignItems: 'flex-start', padding: '16px 0 16px 16px' }}>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, paddingRight: '8px' }}>
             {!alreadySubmitted ? (
-              currentPromptText ? (
+              <>
+              {currentPromptText ? (
                 <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 2px #1b3050, 0 8px 40px #000c', padding: '18px 18px 14px' }}>
                   <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>
                     PROMPT {localRound} OF {totalRounds}
@@ -1120,95 +1121,10 @@ function RoomGameScreen() {
               ) : (
                 <div style={{ height: '100px', background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }} />
               )
-            ) : (
-              <>
-                {roundResult.matched ? (
-                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '20px 18px 16px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
-                      <TierBadge score={roundScore} size={2.5} iconOnly />
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '52px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '8px' }}>
-                      {tierLabel}
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '8px' }}>
-                      "{roundResult.matchedAnswer}"
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
-                      +{tierPts} PTS · sink {tierPts * 10}m
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', letterSpacing: '0.04em' }}>
-                      {tierFlavor}
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '24px 18px', textAlign: 'center' }}>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '36px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
-                      {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#1b3050', letterSpacing: '0.04em' }}>
-                      0 pts · 0m depth
-                    </div>
-                  </div>
-                )}
-
-                {roundLeaderboard.length > 0 && (
-                  <div style={{ background: '#080f1e', boxShadow: '0 0 0 1px #1b3050' }}>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
-                      THIS STAGE
-                    </div>
-                    {[...roundLeaderboard]
-                      .sort((a, b) => {
-                        const aMe = a.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        const bMe = b.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        return aMe ? -1 : bMe ? 1 : 0
-                      })
-                      .map((entry, i) => {
-                        const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
-                        const isMe = entry.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        return (
-                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none', background: isMe ? '#0d2234' : 'transparent' }}>
-                            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
-                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: isMe ? '#4de3ff' : '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
-                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
-                            </div>
-                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
-                              {entry.score != null ? `+${entry.score}` : '—'}
-                            </span>
-                          </div>
-                        )
-                      })}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          <DepthRuler depthM={currentDepthM} maxDepthM={5000} memberDepths={memberDepths} />
-        </div>
-
-        {/* Descent animation overlay */}
-        {descentPhase === 'animating' && roundResult?.matched && (
-          <DescentScreen
-            fromDepth={descentFromDepth}
-            toDepth={myTotalScore * 10}
-            tierColor={tierColor}
-            tierScore={roundScore}
-            onComplete={() => setDescentPhase('done')}
-          />
-        )}
-
-        {/* Bottom dock */}
-        <div style={{
-          position: 'sticky', bottom: 0, zIndex: 10,
-          padding: '10px 14px',
-          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
-          background: '#050a14cc',
-          backdropFilter: 'blur(8px)',
-          borderTop: '1px solid #1b3050',
-          boxShadow: '0 -4px 20px #000c',
-        }}>
-          {!alreadySubmitted ? (
-            fuzzyPending ? (
+              }
+              {/* Answer zone — timer + input kept directly under the prompt so */}
+              {/* prompt, timer and input stay visible together, keyboard up or down. */}
+              {fuzzyPending ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
                   DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
@@ -1295,7 +1211,98 @@ function RoomGameScreen() {
                 </div>
               </div>
             )
-          ) : !isLastRound ? (
+              }
+              </>
+            ) : (
+              <>
+                {roundResult.matched ? (
+                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '20px 18px 16px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
+                      <TierBadge score={roundScore} size={2.5} iconOnly />
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '52px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '8px' }}>
+                      {tierLabel}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '8px' }}>
+                      "{roundResult.matchedAnswer}"
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                      +{tierPts} PTS · sink {tierPts * 10}m
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                      {tierFlavor}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '24px 18px', textAlign: 'center' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '36px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                      {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#1b3050', letterSpacing: '0.04em' }}>
+                      0 pts · 0m depth
+                    </div>
+                  </div>
+                )}
+
+                {roundLeaderboard.length > 0 && (
+                  <div style={{ background: '#080f1e', boxShadow: '0 0 0 1px #1b3050' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
+                      THIS STAGE
+                    </div>
+                    {[...roundLeaderboard]
+                      .sort((a, b) => {
+                        const aMe = a.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        const bMe = b.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        return aMe ? -1 : bMe ? 1 : 0
+                      })
+                      .map((entry, i) => {
+                        const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
+                        const isMe = entry.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                        return (
+                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none', background: isMe ? '#0d2234' : 'transparent' }}>
+                            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
+                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: isMe ? '#4de3ff' : '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
+                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
+                            </div>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
+                              {entry.score != null ? `+${entry.score}` : '—'}
+                            </span>
+                          </div>
+                        )
+                      })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <DepthRuler depthM={currentDepthM} maxDepthM={5000} memberDepths={memberDepths} />
+        </div>
+
+        {/* Descent animation overlay */}
+        {descentPhase === 'animating' && roundResult?.matched && (
+          <DescentScreen
+            fromDepth={descentFromDepth}
+            toDepth={myTotalScore * 10}
+            tierColor={tierColor}
+            tierScore={roundScore}
+            onComplete={() => setDescentPhase('done')}
+          />
+        )}
+
+        {/* Bottom dock — result controls only; the answer input now lives up top */}
+        {/* under the prompt, so the keyboard never covers it. */}
+        {alreadySubmitted && (
+        <div style={{
+          position: 'sticky', bottom: 0, zIndex: 10,
+          padding: '10px 14px',
+          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
+          background: '#050a14cc',
+          backdropFilter: 'blur(8px)',
+          borderTop: '1px solid #1b3050',
+          boxShadow: '0 -4px 20px #000c',
+        }}>
+          {!isLastRound ? (
             descentPhase === 'done' ? (
               <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
                 ▼ DESCEND ▼
@@ -1309,6 +1316,7 @@ function RoomGameScreen() {
             </div>
           ) : null}
         </div>
+        )}
       </main>
     )
   }
