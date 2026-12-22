@@ -860,12 +860,6 @@ function RoomGameScreen() {
             <button className="kp-btn-pink" onClick={handleStart}>START GAME</button>
           )}
         </div>
-
-        {room.mode === 'async' && room.deadline && (
-          <p className="kp-drift uppercase tracking-wider text-base text-center mt-6">
-            DEADLINE: {new Date(room.deadline).toLocaleString().toUpperCase()}
-          </p>
-        )}
       </main>
     )
   }

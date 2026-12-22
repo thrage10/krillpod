@@ -35,7 +35,6 @@ export type Room = {
   current_round: number
   mode: 'sync' | 'async'
   status: 'lobby' | 'active' | 'revealed'
-  deadline: string | null
   host_id: string
   created_at: string
   started_at: string | null

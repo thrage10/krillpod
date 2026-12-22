@@ -258,7 +258,7 @@ function GroupDetailScreen() {
     const res = await fetch('/api/room', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ groupId: group.id, promptId: todayPromptId, mode: 'async', deadline: null, hostId: user.id }),
+      body: JSON.stringify({ groupId: group.id, promptId: todayPromptId, mode: 'async', hostId: user.id }),
     })
     setCreating(false)
 

@@ -6,7 +6,7 @@ import { getGameDate } from '@/lib/game-date'
 // already exists for this group + today's date, it returns that one instead of
 // creating a duplicate.
 export async function POST(req: Request) {
-  const { groupId, mode, deadline, hostId } = await req.json()
+  const { groupId, mode, hostId } = await req.json()
   if (!groupId || !mode || !hostId) {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
@@ -57,7 +57,6 @@ export async function POST(req: Request) {
       prompt_ids: promptIds,
       current_round: 1,
       mode,
-      deadline: deadline ?? null,
       host_id: hostId,
       // Async rooms start immediately — no lobby needed
       ...(isAsync ? { status: 'active', started_at: now, round_started_at: now } : {}),
