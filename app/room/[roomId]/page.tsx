@@ -698,6 +698,11 @@ function RoomGameScreen() {
     let cancelled = false
 
     async function setup() {
+      // This effect re-runs on roomId/?view change; the component may stay mounted
+      // across client navigations, so reset the "postgame loaded" guard to force a
+      // fresh dive load for the new room/player.
+      postgameRequestedRef.current = false
+
       const { data: r } = await supabase
         .from('rooms')
         .select('*')
@@ -729,21 +734,41 @@ function RoomGameScreen() {
       if (cancelled) return
 
       // View-only recap of a clicked player's dive: show their completed results,
-      // don't start a timer, join the room, or begin a dive. Setting isGameComplete
-      // triggers the postgame loader (which reads viewUserId's submissions).
+      // don't start a timer, join the room, or begin a dive. We load the dive
+      // directly here (this effect re-runs whenever ?view changes) rather than via
+      // the once-only postgame effect — otherwise switching from one player to
+      // another in the same room kept showing the first player's dive until a
+      // manual refresh, because the room component stays mounted and the loader's
+      // "load once" ref blocked the reload.
       if (viewUserId) {
-        const { data: vu } = await supabase
-          .from('users')
-          .select('nickname')
-          .eq('id', viewUserId)
-          .single()
+        const [{ data: vu }, { data: vsubs }] = await Promise.all([
+          supabase.from('users').select('nickname').eq('id', viewUserId).single(),
+          supabase.from('submissions')
+            .select('round, matched_answer, raw_answer, score')
+            .eq('room_id', roomId).eq('user_id', viewUserId),
+        ])
         if (cancelled) return
-        if (vu) setViewNickname(vu.nickname)
+        setViewNickname(vu?.nickname ?? null)
+        setMyTotalScore((vsubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0))
+        setPostgameData((r.prompt_ids ?? []).map((promptId: string, idx: number) => {
+          const sub = (vsubs ?? []).find((s: any) => s.round === idx + 1)
+          return {
+            round: idx + 1,
+            promptId,
+            userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
+            userScore: sub?.score ?? null,
+            expanded: false,
+          }
+        }))
+        // Mark loaded so the once-only postgame effect doesn't overwrite this with
+        // the current viewer's own dive.
+        postgameRequestedRef.current = true
         roomRef.current = r
         setRoom(r)
         isGameCompleteRef.current = true
         setIsGameComplete(true)
         await loadMembers(supabase)
+        await loadCompletedPlayers()
         return
       }
 
@@ -1503,6 +1528,16 @@ function RoomGameScreen() {
   )
 }
 
+// Key the screen by room + viewed player so switching which dive you're viewing
+// (same room, only ?view changes) fully remounts with fresh state. Without this,
+// the mounted component could keep showing the previously-viewed player's dive
+// until a manual refresh (notably on iOS).
+function RoomGameScreenKeyed() {
+  const { roomId } = useParams<{ roomId: string }>()
+  const view = useSearchParams().get('view') ?? ''
+  return <RoomGameScreen key={`${roomId}:${view}`} />
+}
+
 export default function RoomGamePage() {
   return (
     <Suspense fallback={
@@ -1510,7 +1545,7 @@ export default function RoomGamePage() {
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <RoomGameScreen />
+      <RoomGameScreenKeyed />
     </Suspense>
   )
 }
