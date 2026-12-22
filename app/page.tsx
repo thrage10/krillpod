@@ -13,7 +13,7 @@ export default function Home() {
 
   useEffect(() => {
     syncLocalUser().then((user) => {
-      if (user) router.replace('/groups')
+      if (user) router.replace('/group')
     })
   }, [])
 
@@ -26,7 +26,7 @@ export default function Home() {
     try {
       const result = await createUser(nickname.trim())
       setIsReturning(result.isReturning)
-      router.replace('/groups')
+      router.replace('/group')
     } catch (e: any) {
       setError(e?.message ?? 'something went wrong, try again')
     } finally {

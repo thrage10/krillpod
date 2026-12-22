@@ -275,7 +275,7 @@ function GroupPageInner() {
     <main className="min-h-screen p-6 max-w-2xl mx-auto">
       {/* Back nav */}
       <button
-        onClick={() => router.push('/groups')}
+        onClick={() => router.push('/group')}
         style={{
           background: 'none',
           border: 'none',
