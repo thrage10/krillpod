@@ -390,8 +390,8 @@ function GroupDetailScreen() {
                       return (
                         <tr key={row.nickname} style={{ background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
                           <td
-                            style={{ ...stickyCell, background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', padding: '8px 12px', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined, cursor: row.played && todayRoom ? 'pointer' : undefined }}
-                            onClick={row.played && todayRoom ? () => router.push(`/room/${todayRoom.id}`) : undefined}
+                            style={{ ...stickyCell, background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', padding: '8px 12px', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined, cursor: row.played && row.roomId ? 'pointer' : undefined }}
+                            onClick={row.played && row.roomId ? () => router.push(`/room/${row.roomId}`) : undefined}
                           >
                             {row.played ? `#${ri + 1} ` : ''}{row.nickname}
                           </td>
