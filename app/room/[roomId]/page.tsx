@@ -1126,7 +1126,14 @@ function RoomGameScreen() {
                           </span>
                         </>
                       ) : (
-                        <TierBadge score={0} size={0.75} iconOnly />
+                        <>
+                          <span style={{ fontSize: '22px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                            +0
+                          </span>
+                          <span style={{ fontSize: '12px', color: '#7d93b8cc', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                            No Answer
+                          </span>
+                        </>
                       )}
                       <span style={{ fontSize: '14px', color: item.expanded ? '#4de3ff' : '#7d93b8', marginTop: '4px' }}>
                         {item.expanded ? '▲' : '▼'}
@@ -1280,6 +1287,12 @@ function RoomGameScreen() {
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
+                    style={{ flex: 1, fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', letterSpacing: '0.08em', textTransform: 'uppercase', background: 'transparent', border: '2px solid #ff5d8f', color: '#ff5d8f', cursor: 'pointer', padding: '10px' }}
+                    onClick={() => { setFuzzyPending(null); setSubmitting(false); submittingRef.current = false }}
+                  >
+                    NO, RETRY
+                  </button>
+                  <button
                     className="kp-btn-cyan"
                     style={{ flex: 1 }}
                     autoFocus
@@ -1321,12 +1334,6 @@ function RoomGameScreen() {
                   >
                     YES
                   </button>
-                  <button
-                    style={{ flex: 1, fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', letterSpacing: '0.08em', textTransform: 'uppercase', background: 'transparent', border: '2px solid #ff5d8f', color: '#ff5d8f', cursor: 'pointer', padding: '10px' }}
-                    onClick={() => { setFuzzyPending(null); setSubmitting(false); submittingRef.current = false }}
-                  >
-                    NO, RETRY
-                  </button>
                 </div>
               </div>
             ) : (
@@ -1365,35 +1372,52 @@ function RoomGameScreen() {
             ) : (
               <>
                 {roundResult.matched ? (
-                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '20px 18px 16px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
-                      <TierBadge score={roundScore} size={2.5} iconOnly />
+                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '12px 14px 10px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
+                      <TierBadge score={roundScore} size={1.25} iconOnly />
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '52px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '8px' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '30px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '4px' }}>
                       {tierLabel}
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '8px' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '4px' }}>
                       "{roundResult.matchedAnswer}"
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
                       +{tierPts} PTS · sink {tierPts * 10}m
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.04em' }}>
                       {tierFlavor}
                     </div>
                   </div>
                 ) : (
-                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '24px 18px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
-                      <TierBadge score={0} size={2.5} iconOnly />
+                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '12px 14px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
+                      <TierBadge score={0} size={1.25} iconOnly />
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '36px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '24px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
                       {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
                     </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#1b3050', letterSpacing: '0.04em' }}>
-                      0 pts · 0m depth
+                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                      +0 No Answer
                     </div>
                   </div>
+                )}
+
+                {/* DESCEND lives here — directly under the result box and above the */}
+                {/* THIS STAGE answers — so it's always visible no matter how many */}
+                {/* group members have already played. */}
+                {descentPhase === 'done' && (
+                  !isLastRound ? (
+                    <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
+                      ▼ DESCEND ▼
+                    </button>
+                  ) : (
+                    <div style={{ textAlign: 'center', padding: '8px 0' }}>
+                      <p className="kp-drift uppercase tracking-wider text-lg">
+                        {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
+                      </p>
+                    </div>
+                  )
                 )}
 
                 {roundLeaderboard.length > 0 && (
@@ -1442,33 +1466,6 @@ function RoomGameScreen() {
           />
         )}
 
-        {/* Bottom dock — result controls only; the answer input now lives up top */}
-        {/* under the prompt, so the keyboard never covers it. */}
-        {alreadySubmitted && (
-        <div style={{
-          position: 'sticky', bottom: 0, zIndex: 10,
-          padding: '10px 14px',
-          paddingBottom: 'max(14px, env(safe-area-inset-bottom))',
-          background: '#050a14cc',
-          backdropFilter: 'blur(8px)',
-          borderTop: '1px solid #1b3050',
-          boxShadow: '0 -4px 20px #000c',
-        }}>
-          {!isLastRound ? (
-            descentPhase === 'done' ? (
-              <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
-                ▼ DESCEND ▼
-              </button>
-            ) : null
-          ) : descentPhase === 'done' ? (
-            <div style={{ textAlign: 'center', padding: '8px 0' }}>
-              <p className="kp-drift uppercase tracking-wider text-lg">
-                {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
-              </p>
-            </div>
-          ) : null}
-        </div>
-        )}
       </main>
     )
   }
@@ -1545,7 +1542,7 @@ function RoomGameScreen() {
                   {s.score ? (
                     <TierBadge score={s.score} size={0.75} />
                   ) : (
-                    <TierBadge score={0} size={0.75} iconOnly />
+                    <span className="kp-drift text-lg" style={{ whiteSpace: 'nowrap', textTransform: 'uppercase' }}>+0 No Answer</span>
                   )}
                 </div>
               ))}
