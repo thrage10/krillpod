@@ -32,8 +32,15 @@ async function krillionSubmit(
 }
 
 export async function POST(req: Request) {
-  const { roomId, userId, answer, timeMsElapsed, round: clientRound } = await req.json()
-  if (!roomId || !userId || !answer) {
+  const { roomId, userId, answer, timeMsElapsed, round: clientRound, final } = await req.json()
+  if (!roomId || !userId) {
+    return NextResponse.json({ error: 'missing fields' }, { status: 400 })
+  }
+  // An empty answer is only valid on a `final` (timed-out) submission, which
+  // records a no-answer row so the round still counts.
+  const answerText = typeof answer === 'string' ? answer.trim() : ''
+  const hasAnswer = answerText.length > 0
+  if (!hasAnswer && !final) {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
 
@@ -72,25 +79,37 @@ export async function POST(req: Request) {
   const playerId = `${roomId.slice(0, 18)}-${userId.slice(0, 17)}`
   const runId = `${roomId.slice(0, 8)}-${userId.slice(0, 8)}`
 
-  let krillion: { accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }
-  try {
-    krillion = await krillionSubmit(prompt.prompt_date, prompt.krillion_prompt_id, answer, playerId, runId)
-  } catch {
-    logToPostHog('warn', 'krillion scoring unavailable', { room_id: roomId, round, posthogDistinctId: userId })
-    return NextResponse.json({ error: 'scoring unavailable' }, { status: 503 })
+  // Score the answer with Krillion only if the player actually typed one.
+  let krillion: { accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string } | null = null
+  if (hasAnswer) {
+    try {
+      krillion = await krillionSubmit(prompt.prompt_date, prompt.krillion_prompt_id, answerText, playerId, runId)
+    } catch {
+      logToPostHog('warn', 'krillion scoring unavailable', { room_id: roomId, round, posthogDistinctId: userId })
+      return NextResponse.json({ error: 'scoring unavailable' }, { status: 503 })
+    }
+
+    // Fuzzy correction — tell client to show confirmation, don't store yet.
+    // Skipped on a final (timed-out) submission, which records a no-answer row below.
+    if (!krillion.accepted && krillion.correction && !final) {
+      return NextResponse.json({ matched: false, correction: krillion.correction })
+    }
   }
 
-  // Fuzzy correction — tell client to show confirmation, don't store yet
-  if (!krillion.accepted && krillion.correction) {
-    return NextResponse.json({ matched: false, correction: krillion.correction })
-  }
+  const isMatch = !!(krillion && krillion.accepted && krillion.tier)
 
-  if (!krillion.accepted || !krillion.tier) {
+  // A non-final miss (a wrong guess with time still on the clock) isn't stored —
+  // let the player keep retrying this round.
+  if (!isMatch && !final) {
     return NextResponse.json({ matched: false })
   }
 
-  const pointScore = krillion.score != null ? snapTierScore(krillion.score) : null
-  const matchedAnswer = krillion.answer ?? answer
+  // Store the result: a real match, or — on a timeout (final) — a no-answer row
+  // (score null) so every round the player reached is recorded. This keeps the
+  // "played / completed / next round" counts correct even when a round (including
+  // the last) is timed out. A later correct answer upserts over any earlier row.
+  const pointScore = isMatch && krillion!.score != null ? snapTierScore(krillion!.score) : null
+  const matchedAnswer = isMatch ? (krillion!.answer ?? answerText) : null
 
   const { error } = await supabase
     .from('submissions')
@@ -98,7 +117,7 @@ export async function POST(req: Request) {
       room_id: roomId,
       user_id: userId,
       round,
-      raw_answer: answer,
+      raw_answer: hasAnswer ? answerText : null,
       matched_answer: matchedAnswer,
       score: pointScore,
       time_ms: timeMsElapsed ?? null,
@@ -146,6 +165,7 @@ export async function POST(req: Request) {
         room_id: roomId,
         round,
         score: pointScore,
+        matched: isMatch,
         time_ms: timeMsElapsed ?? null,
         mode: room.mode,
       },
@@ -165,12 +185,13 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({
-    matched: true,
+    matched: isMatch,
     matchedAnswer,
     score: pointScore,
-    exact: true,
+    exact: isMatch ? true : null,
     round,
     allDone,
     isLastRound,
+    recorded: !isMatch,
   })
 }

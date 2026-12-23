@@ -663,47 +663,50 @@ function RoomGameScreen() {
   }, [])
 
   const autoSubmit = useCallback(async () => {
-    if (!answerRef.current.trim()) {
-      // No answer typed — skip submission, just advance the round
-      if (timerRef.current) clearInterval(timerRef.current)
-      const noAnswer: RoundResult = { matched: false, matchedAnswer: null, score: null, exact: null }
-      roundResultRef.current = noAnswer
-      setRoundResult(noAnswer)
-      setDescentPhase('done')
-      loadRoundLeaderboard(localRoundRef.current)
-      return
-    }
-
+    // The timer expired: this is the round's FINAL submission. We send final:true
+    // so the server records a row even on no answer / no match — so every round the
+    // player reached is counted (fixes the "played but one round timed out" case).
+    if (timerRef.current) clearInterval(timerRef.current)
     submittingRef.current = true
     setSubmitting(true)
     const currentAnswer = answerRef.current.trim()
 
-    const res = await fetch('/api/room/submit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        roomId: roomId,
-        userId: user!.id,
-        answer: currentAnswer || '—',
-        round: localRoundRef.current,
-        timeMsElapsed: ROUND_SECONDS * 1000,
-      }),
-    })
-    const data = await res.json()
-    roundResultRef.current = data
-    setRoundResult(data)
-    if (data.matched) {
-      const prevDepth = myTotalScore * 10
-      setDescentFromDepth(prevDepth)
-      setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
-      setDescentPhase('animating')
-    } else {
+    try {
+      const res = await fetch('/api/room/submit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          roomId: roomId,
+          userId: user!.id,
+          answer: currentAnswer,
+          round: localRoundRef.current,
+          timeMsElapsed: ROUND_SECONDS * 1000,
+          final: true,
+        }),
+      })
+      const data = await res.json()
+      roundResultRef.current = data
+      setRoundResult(data)
+      if (data.matched) {
+        const prevDepth = myTotalScore * 10
+        setDescentFromDepth(prevDepth)
+        setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
+        setDescentPhase('animating')
+      } else {
+        setDescentPhase('done')
+      }
+    } catch {
+      // Network failure — still end the round so the player isn't stuck.
+      const noAnswer: RoundResult = { matched: false, matchedAnswer: null, score: null, exact: null }
+      roundResultRef.current = noAnswer
+      setRoundResult(noAnswer)
       setDescentPhase('done')
+    } finally {
+      setSubmitting(false)
+      submittingRef.current = false
+      loadRoundLeaderboard(localRoundRef.current)
     }
-    setSubmitting(false)
-    submittingRef.current = false
-    loadRoundLeaderboard(localRoundRef.current)
-  }, [roomId, user, loadRoundLeaderboard])
+  }, [roomId, user, loadRoundLeaderboard, myTotalScore])
 
   // Trigger async leaderboard when last round is submitted
   useEffect(() => {
