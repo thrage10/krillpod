@@ -350,11 +350,12 @@ function GroupDetailScreen() {
       )}
       </div>
 
-      {/* Today's game panel — same narrow width as the rest on mobile, but a
-          wider container on desktop (lg+) so more prompt columns show before the
-          frozen-column scroll kicks in. Still centered. */}
+      {/* Today's game panel — same narrow width as the rest on mobile (table
+          scrolls with frozen player + TOTAL columns); on desktop (lg+) a wide
+          centered container where the whole table fits with no scroll at all
+          (see .kp-today-* rules in globals.css). */}
       {hasPlayedToday ? (
-        <div className="mb-8 max-w-md lg:max-w-5xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
+        <div className="mb-8 max-w-md lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
           <div className="px-4 pt-4 pb-3">
             <p className="kp-foam uppercase tracking-wider text-xl">TODAY'S GAME</p>
           </div>
@@ -377,8 +378,8 @@ function GroupDetailScreen() {
             const TOTAL_W = 72
 
             return (
-              <div style={{ overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
-                <table style={{ minWidth: 'max-content', borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
+              <div className="kp-today-scroll">
+                <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
                       <th style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
@@ -419,7 +420,7 @@ function GroupDetailScreen() {
                             const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
                             const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
                             return (
-                              <td key={ci} style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top', minWidth: '150px' }}>
+                              <td key={ci} className="kp-today-cell" style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top' }}>
                                 {row.played ? (
                                   <>
                                     <div style={{ color: '#e8f1ff', fontSize: '16px', textTransform: 'uppercase', letterSpacing: '0.04em', overflowWrap: 'break-word' }}>{round?.answer ?? '—'}</div>

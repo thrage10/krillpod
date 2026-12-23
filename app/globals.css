@@ -23,6 +23,19 @@ body {
   width: 100%;
 }
 
+/* TODAY'S GAME table. Narrow screens (phones): the table keeps its natural width
+   and scrolls horizontally inside its box, with the player + TOTAL columns frozen.
+   Desktop (lg+): the whole table fills the panel and nothing scrolls — prompt
+   columns flex to fit, so every column is visible at once. */
+.kp-today-scroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.kp-today-table { min-width: max-content; }
+.kp-today-cell { min-width: 150px; }
+@media (min-width: 1024px) {
+  .kp-today-scroll { overflow-x: visible; }
+  .kp-today-table { min-width: 0; width: 100%; }
+  .kp-today-cell { min-width: 0; }
+}
+
 body {
   background: var(--kp-abyss);
   color: var(--kp-foam);
