@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
     "fetch-prompts": {
-      "schedule": "10 5 * * *",
+      "schedule": "1 5 * * *",
       "path": "/api/cron/fetch-prompts",
       "requestMethod": "GET"
     },
