@@ -886,16 +886,12 @@ function RoomGameScreen() {
         setMyTotalScore(totalScore)
         userStartRound = Math.min(completedCount + 1, (r.prompt_ids ?? []).length || 1)
         const isComplete = completedCount > 0 && completedCount >= ((r.prompt_ids ?? []).length || 0)
-        // Returning to an UNFINISHED dive whose game day already rolled over
-        // (05:00 UTC): expire it rather than resume. View mode is exempt.
-        if (!viewUserId && !isComplete && r.prompt_date && r.prompt_date !== getGameDate()) {
-          if (cancelled) return
-          roomRef.current = r
-          setRoom(r)
-          expireDive()
-          return
-        }
-        if (isComplete) {
+        // A prior day's dive is always view-only: show whatever scores exist as a
+        // recap, never resume or start a timer. (The "TIME'S UP" expiry only
+        // happens LIVE via the interval below, when the clock crosses 05:00 UTC
+        // while you're actually mid-dive — never just from opening a past day.)
+        const isPastDay = !!r.prompt_date && r.prompt_date !== getGameDate()
+        if (isComplete || isPastDay) {
           isGameCompleteRef.current = true
           setIsGameComplete(true)
         }
@@ -905,7 +901,7 @@ function RoomGameScreen() {
       setRoom(r)
       setLocalRound(userStartRound)
       localRoundRef.current = userStartRound
-      if (r.status === 'active' || (r.mode === 'async' && r.status === 'revealed')) {
+      if (!isGameCompleteRef.current && (r.status === 'active' || (r.mode === 'async' && r.status === 'revealed'))) {
         if (r.mode === 'sync') {
           // Sync: use the server timestamp so all clients share the same countdown.
           startTimer(r.round_started_at ?? new Date().toISOString())
