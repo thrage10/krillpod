@@ -39,8 +39,16 @@ function GroupDetailScreen() {
   const [hasPlayedToday, setHasPlayedToday] = useState(false)
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
   const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
+  // True only on an actual phone-sized device. Detected once on mount (before we
+  // ever touch the viewport), so widening the viewport for zoom-to-fit can't flip
+  // it. Desktop keeps the original centered, scroll-box layout untouched.
+  const [fitMobile, setFitMobile] = useState(false)
 
   const user = getLocalUser()
+
+  useEffect(() => {
+    setFitMobile(window.matchMedia('(max-width: 640px)').matches)
+  }, [])
 
   // Auto-fit zoom (iPhone): the TODAY'S GAME table can be far wider than the
   // screen. Rather than make the user pinch-zoom out, we set the viewport's
@@ -50,6 +58,7 @@ function GroupDetailScreen() {
   // NOTE: this is why the group layout avoids CSS min-width breakpoints — they
   // would flip "on" when we widen the viewport and fight the fit.
   useEffect(() => {
+    if (!fitMobile) return
     const vp = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null
     if (!vp) return
     const DEFAULT = 'width=device-width, initial-scale=1'
@@ -74,7 +83,7 @@ function GroupDetailScreen() {
       window.removeEventListener('orientationchange', fit)
       vp.setAttribute('content', DEFAULT)
     }
-  }, [hasPlayedToday, todayPlayers, logbook, members])
+  }, [fitMobile, hasPlayedToday, todayPlayers, logbook, members])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -320,7 +329,7 @@ function GroupDetailScreen() {
   }
 
   return (
-    <main className="min-h-screen p-6">
+    <main className={`min-h-screen p-6${fitMobile ? '' : ' max-w-2xl mx-auto'}`}>
       {/* Back nav */}
       <button
         onClick={() => router.push('/group')}
@@ -355,7 +364,7 @@ function GroupDetailScreen() {
 
       {/* Group members — lifetime stats (top) */}
       {logbook.length > 0 && (
-        <div className="mb-8" style={{ maxWidth: '42rem' }}>
+        <div className="mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
           <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
           <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
@@ -410,7 +419,7 @@ function GroupDetailScreen() {
             }
 
             return (
-              <div>
+              <div style={fitMobile ? undefined : { overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
                 <table style={{ minWidth: 'max-content', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
@@ -469,7 +478,7 @@ function GroupDetailScreen() {
           })()}
         </div>
       ) : todayPromptId ? (
-        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem' }}>
+        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
           <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
           <button
             className="kp-btn-pink"
@@ -480,7 +489,7 @@ function GroupDetailScreen() {
           </button>
         </div>
       ) : (
-        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem' }}>
+        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
           <p className="kp-drift uppercase tracking-wider text-lg">
             TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
           </p>
@@ -489,7 +498,7 @@ function GroupDetailScreen() {
 
       {/* Past games */}
       {rooms.filter((r) => r.prompt_date !== getGameDate()).length > 0 && (
-        <div style={{ maxWidth: '42rem' }}>
+        <div style={{ maxWidth: '42rem', marginInline: 'auto' }}>
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
             {rooms.filter((r) => r.prompt_date !== getGameDate()).map((r) => (
