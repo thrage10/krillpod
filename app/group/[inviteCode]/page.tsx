@@ -39,51 +39,8 @@ function GroupDetailScreen() {
   const [hasPlayedToday, setHasPlayedToday] = useState(false)
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
   const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
-  // True only on an actual phone-sized device. Detected once on mount (before we
-  // ever touch the viewport), so widening the viewport for zoom-to-fit can't flip
-  // it. Desktop keeps the original centered, scroll-box layout untouched.
-  const [fitMobile, setFitMobile] = useState(false)
 
   const user = getLocalUser()
-
-  useEffect(() => {
-    setFitMobile(window.matchMedia('(max-width: 640px)').matches)
-  }, [])
-
-  // Auto-fit zoom (iPhone): the TODAY'S GAME table can be far wider than the
-  // screen. Rather than make the user pinch-zoom out, we set the viewport's
-  // layout width to the page's full content width so the browser renders the
-  // whole page zoomed out to fit (the user can pinch to zoom in). We measure at
-  // device-width, then widen only if content overflows; restored on unmount.
-  // NOTE: this is why the group layout avoids CSS min-width breakpoints — they
-  // would flip "on" when we widen the viewport and fight the fit.
-  useEffect(() => {
-    if (!fitMobile) return
-    const vp = document.querySelector('meta[name="viewport"]') as HTMLMetaElement | null
-    if (!vp) return
-    const DEFAULT = 'width=device-width, initial-scale=1'
-    let raf = 0
-    let cancelled = false
-    const fit = () => {
-      vp.setAttribute('content', DEFAULT)
-      raf = requestAnimationFrame(() => {
-        if (cancelled) return
-        const content = document.documentElement.scrollWidth
-        const device = document.documentElement.clientWidth
-        if (content > device + 1) {
-          vp.setAttribute('content', `width=${Math.ceil(content)}`)
-        }
-      })
-    }
-    fit()
-    window.addEventListener('orientationchange', fit)
-    return () => {
-      cancelled = true
-      cancelAnimationFrame(raf)
-      window.removeEventListener('orientationchange', fit)
-      vp.setAttribute('content', DEFAULT)
-    }
-  }, [fitMobile, hasPlayedToday, todayPlayers, logbook, members])
 
   useEffect(() => {
     if (!user) { router.push('/'); return }
@@ -329,7 +286,7 @@ function GroupDetailScreen() {
   }
 
   return (
-    <main className={`min-h-screen p-6${fitMobile ? '' : ' max-w-2xl mx-auto'}`}>
+    <main className="min-h-screen p-6 max-w-md mx-auto">
       {/* Back nav */}
       <button
         onClick={() => router.push('/group')}
@@ -364,7 +321,7 @@ function GroupDetailScreen() {
 
       {/* Group members — lifetime stats (top) */}
       {logbook.length > 0 && (
-        <div className="mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
+        <div className="mb-8">
           <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
           <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
@@ -406,44 +363,49 @@ function GroupDetailScreen() {
             ]
             const numRounds = todayPlayers[0]?.rounds.length ?? 0
 
-            const stickyCell: React.CSSProperties = {
-              position: 'sticky',
-              left: 0,
-              zIndex: 1,
-              whiteSpace: 'nowrap',
-              boxShadow: '1px 0 0 #1b3050',
-              borderBottom: '1px solid #1b3050',
-              fontFamily: 'var(--font-vt323), monospace',
-              textTransform: 'uppercase',
-              letterSpacing: '0.07em',
-            }
+            // Excel-style frozen panes: the name (col 1) and TOTAL (col 2) stay
+            // pinned while the prompt columns scroll. Fixed widths on the two
+            // frozen columns give col 2 a known `left` offset. border-collapse
+            // must be `separate` for sticky cells to work in Safari/Chrome.
+            const NAME_W = 124
+            const TOTAL_W = 72
 
             return (
-              <div style={fitMobile ? undefined : { overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
-                <table style={{ minWidth: 'max-content', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
+              <div style={{ overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+                <table style={{ minWidth: 'max-content', borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
-                      <th style={{ ...stickyCell, zIndex: 2, background: '#0b1526', color: '#7d93b8', fontSize: '14px', padding: '8px 12px', textAlign: 'left', minWidth: '80px' }} />
+                      <th style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
+                        <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
+                      </th>
+                      <th style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                        <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60', whiteSpace: 'nowrap' }}>TOTAL</div>
+                      </th>
                       {Array.from({ length: numRounds }).map((_, ri) => (
                         <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
                           P{ri + 1}
                         </th>
                       ))}
-                      <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'right', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap', textShadow: '0 0 10px #4de3ff60' }}>
-                        TOTAL
-                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row, ri) => {
                       const isMe = row.nickname === user?.nickname
+                      const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
                       return (
-                        <tr key={row.nickname} style={{ background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
+                        <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
                           <td
-                            style={{ ...stickyCell, background: isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', padding: '8px 12px', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined, cursor: row.played && row.roomId ? 'pointer' : undefined }}
+                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: row.played && row.roomId ? 'pointer' : undefined }}
                             onClick={row.played && row.roomId ? () => router.push(`/room/${row.roomId}?view=${row.userId}`) : undefined}
                           >
-                            {row.played ? `#${ri + 1} ` : ''}{row.nickname}
+                            <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
+                              {row.played ? `#${ri + 1} ` : ''}{row.nickname}
+                            </div>
+                          </td>
+                          <td style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                            <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
+                              {row.played ? row.total : '—'}
+                            </div>
                           </td>
                           {Array.from({ length: numRounds }).map((_, ci) => {
                             const round = row.rounds[ci]
@@ -465,9 +427,6 @@ function GroupDetailScreen() {
                               </td>
                             )
                           })}
-                          <td style={{ color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', padding: '8px 12px', textAlign: 'right', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
-                            {row.played ? row.total : '—'}
-                          </td>
                         </tr>
                       )
                     })}
@@ -478,7 +437,7 @@ function GroupDetailScreen() {
           })()}
         </div>
       ) : todayPromptId ? (
-        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
+        <div className="kp-panel p-5 mb-8">
           <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
           <button
             className="kp-btn-pink"
@@ -489,7 +448,7 @@ function GroupDetailScreen() {
           </button>
         </div>
       ) : (
-        <div className="kp-panel p-5 mb-8" style={{ maxWidth: '42rem', marginInline: 'auto' }}>
+        <div className="kp-panel p-5 mb-8">
           <p className="kp-drift uppercase tracking-wider text-lg">
             TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
           </p>
@@ -498,7 +457,7 @@ function GroupDetailScreen() {
 
       {/* Past games */}
       {rooms.filter((r) => r.prompt_date !== getGameDate()).length > 0 && (
-        <div style={{ maxWidth: '42rem', marginInline: 'auto' }}>
+        <div>
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
             {rooms.filter((r) => r.prompt_date !== getGameDate()).map((r) => (
