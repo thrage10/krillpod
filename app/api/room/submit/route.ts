@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getPostHogServer } from '@/lib/posthog-server'
 import { logToPostHog } from '@/lib/posthog-logger'
+import { getGameDate } from '@/lib/game-date'
 
 const KRILLION_SUBMIT = 'https://krillion.io/api/submit'
 
@@ -73,6 +74,12 @@ export async function POST(req: Request) {
     .single()
 
   if (!prompt) return NextResponse.json({ error: 'prompt not found' }, { status: 404 })
+
+  // The dive's game day has rolled over (05:00 UTC) — this dive has expired.
+  // Don't record anything; the client shows the "yesterday's Krillion expired" screen.
+  if (prompt.prompt_date !== getGameDate()) {
+    return NextResponse.json({ matched: false, expired: true })
+  }
 
   // Scope playerId to room+user so each room session is independent in Krillion's tracking.
   // Using just userId caused cross-room collisions: playing in group A blocked group B for the same user.

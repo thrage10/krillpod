@@ -12,6 +12,7 @@ import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
+import { getGameDate } from '@/lib/game-date'
 import type { Room, Submission, Answer } from '@/lib/types'
 import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
 import TierBadge from '@/components/TierBadge'
@@ -468,6 +469,7 @@ function RoomGameScreen() {
   const [myTotalScore, setMyTotalScore] = useState(0)
   const [completedLeaderboard, setCompletedLeaderboard] = useState<CompletedPlayer[]>([])
   const [isGameComplete, setIsGameComplete] = useState(false)
+  const [expired, setExpired] = useState(false)
   const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
   const [noMatchText, setNoMatchText] = useState<string | null>(null)
   const [fuzzyPending, setFuzzyPending] = useState<{ matchedAnswer: string; score: number | null; data: any } | null>(null)
@@ -662,6 +664,39 @@ function RoomGameScreen() {
     tick()
   }, [])
 
+  // Force-expire an in-progress dive whose game day has rolled over (05:00 UTC).
+  // Stops the timer, deletes this player's partial submissions (no score logged),
+  // and shows the "yesterday's Krillion expired" screen.
+  const expireDive = useCallback(() => {
+    if (expired) return
+    if (timerRef.current) clearInterval(timerRef.current)
+    submittingRef.current = true // block any in-flight submit from recording
+    setExpired(true)
+    if (user) {
+      fetch('/api/room/expire', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ roomId, userId: user.id }),
+      }).catch(() => {})
+    }
+  }, [expired, roomId, user])
+
+  // While mid-dive, watch for the game day rolling over (05:00 UTC). When the
+  // room's prompt_date is no longer the current game date, expire the dive.
+  // View mode and already-complete dives are exempt.
+  useEffect(() => {
+    if (expired || isViewingOther) return
+    const check = () => {
+      const r = roomRef.current
+      if (r && r.prompt_date && !isGameCompleteRef.current && r.prompt_date !== getGameDate()) {
+        expireDive()
+      }
+    }
+    check()
+    const id = setInterval(check, 20000)
+    return () => clearInterval(id)
+  }, [expired, isViewingOther, expireDive])
+
   const autoSubmit = useCallback(async () => {
     // The timer expired: this is the round's FINAL submission. We send final:true
     // so the server records a row even on no answer / no match — so every round the
@@ -685,6 +720,7 @@ function RoomGameScreen() {
         }),
       })
       const data = await res.json()
+      if (data.expired) { expireDive(); return }
       roundResultRef.current = data
       setRoundResult(data)
       if (data.matched) {
@@ -706,7 +742,7 @@ function RoomGameScreen() {
       submittingRef.current = false
       loadRoundLeaderboard(localRoundRef.current)
     }
-  }, [roomId, user, loadRoundLeaderboard, myTotalScore])
+  }, [roomId, user, loadRoundLeaderboard, myTotalScore, expireDive])
 
   // Trigger async leaderboard when last round is submitted
   useEffect(() => {
@@ -822,7 +858,17 @@ function RoomGameScreen() {
         const totalScore = (userSubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0)
         setMyTotalScore(totalScore)
         userStartRound = Math.min(completedCount + 1, (r.prompt_ids ?? []).length || 1)
-        if (completedCount > 0 && completedCount >= ((r.prompt_ids ?? []).length || 0)) {
+        const isComplete = completedCount > 0 && completedCount >= ((r.prompt_ids ?? []).length || 0)
+        // Returning to an UNFINISHED dive whose game day already rolled over
+        // (05:00 UTC): expire it rather than resume. View mode is exempt.
+        if (!viewUserId && !isComplete && r.prompt_date && r.prompt_date !== getGameDate()) {
+          if (cancelled) return
+          roomRef.current = r
+          setRoom(r)
+          expireDive()
+          return
+        }
+        if (isComplete) {
           isGameCompleteRef.current = true
           setIsGameComplete(true)
         }
@@ -953,6 +999,13 @@ function RoomGameScreen() {
     })
     const data = await res.json()
 
+    if (data.expired) {
+      submittingRef.current = false
+      setSubmitting(false)
+      expireDive()
+      return
+    }
+
     if (data.matched) {
       // Accepted by Krillion — lock in immediately
       if (timerRef.current) clearInterval(timerRef.current)
@@ -1014,6 +1067,23 @@ function RoomGameScreen() {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
+      </main>
+    )
+  }
+
+  // ── EXPIRED (game day rolled over mid-dive) ─────────────────────────────────
+  if (expired) {
+    return (
+      <main className="min-h-screen flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
+        <h1 className="kp-pink text-5xl tracking-widest uppercase mb-4" style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
+          TIME&apos;S UP!
+        </h1>
+        <p className="kp-drift uppercase tracking-wider text-lg mb-8" style={{ lineHeight: 1.5 }}>
+          Yesterday&apos;s Krillion expired.<br />Check back soon for your next dive.
+        </p>
+        <button className="kp-btn-cyan" onClick={() => router.push(groupCode ? `/group/${groupCode}` : '/group')}>
+          ▲ BACK TO GROUP ▲
+        </button>
       </main>
     )
   }
