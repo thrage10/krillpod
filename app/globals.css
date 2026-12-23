@@ -13,12 +13,14 @@
 
 html,
 body {
-  /* Prevent any stray wide element (big title, logo, wide table) from
-     widening the whole page — which on iOS Safari forces a wrong initial
-     zoom. Wide content (e.g. TODAY'S GAME) scrolls inside its own
-     overflow-x:auto container instead. */
+  /* Keep the page itself from exceeding the viewport width. We deliberately do
+     NOT set overflow-x: hidden here: on iOS Safari that disables touch-scrolling
+     of nested overflow-x:auto containers, which made the wide TODAY'S GAME table
+     impossible to scroll (you couldn't reach its right half). Instead, wide
+     content scrolls inside its own bounded overflow-x:auto container, and every
+     other element is sized responsively so nothing widens the page. */
   max-width: 100%;
-  overflow-x: hidden;
+  width: 100%;
 }
 
 body {

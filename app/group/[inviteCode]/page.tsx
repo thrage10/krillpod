@@ -376,8 +376,8 @@ function GroupDetailScreen() {
             }
 
             return (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
+              <div style={{ overflowX: 'auto', maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+                <table style={{ minWidth: 'max-content', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
                       <th style={{ ...stickyCell, zIndex: 2, background: '#0b1526', color: '#7d93b8', fontSize: '14px', padding: '8px 12px', textAlign: 'left', minWidth: '80px' }} />
