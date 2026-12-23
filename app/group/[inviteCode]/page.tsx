@@ -355,7 +355,7 @@ function GroupDetailScreen() {
           centered container where the whole table fits with no scroll at all
           (see .kp-today-* rules in globals.css). */}
       {hasPlayedToday ? (
-        <div className="mb-8 max-w-md lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
+        <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
           <div className="px-4 pt-4 pb-3">
             <p className="kp-foam uppercase tracking-wider text-xl">TODAY'S GAME</p>
           </div>
@@ -370,22 +370,30 @@ function GroupDetailScreen() {
             ]
             const numRounds = todayPlayers[0]?.rounds.length ?? 0
 
-            // Excel-style frozen panes: the name (col 1) and TOTAL (col 2) stay
-            // pinned while the prompt columns scroll. Fixed widths on the two
-            // frozen columns give col 2 a known `left` offset. border-collapse
-            // must be `separate` for sticky cells to work in Safari/Chrome.
+            // Frozen panes. Desktop (lg+): two separate frozen columns — player
+            // (col 1) and TOTAL (col 2). Mobile (<lg): those two collapse into a
+            // single, ~half-width frozen column reading "[score] name". Both
+            // layouts are rendered and toggled with Tailwind hidden/lg:table-cell
+            // (no JS, no flash). border-collapse must be `separate` for sticky
+            // cells to work in Safari/Chrome; fixed widths give known `left`s.
             const NAME_W = 124
             const TOTAL_W = 72
+            const MERGED_W = 104
 
             return (
               <div className="kp-today-scroll">
                 <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
                   <thead>
                     <tr style={{ background: '#0b1526' }}>
-                      <th style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
+                      {/* mobile: merged score+name column */}
+                      <th className="lg:hidden" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                        <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px' }} />
+                      </th>
+                      {/* desktop: player + TOTAL columns */}
+                      <th className="hidden lg:table-cell" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
                         <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
                       </th>
-                      <th style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                      <th className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
                         <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60', whiteSpace: 'nowrap' }}>TOTAL</div>
                       </th>
                       {Array.from({ length: numRounds }).map((_, ri) => (
@@ -399,17 +407,32 @@ function GroupDetailScreen() {
                     {rows.map((row, ri) => {
                       const isMe = row.nickname === user?.nickname
                       const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
+                      const nameColor = isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8')
+                      const onOpen = row.played && row.roomId ? () => router.push(`/room/${row.roomId}?view=${row.userId}`) : undefined
                       return (
                         <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
+                          {/* mobile: merged "[score] name" */}
                           <td
-                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: row.played && row.roomId ? 'pointer' : undefined }}
-                            onClick={row.played && row.roomId ? () => router.push(`/room/${row.roomId}?view=${row.userId}`) : undefined}
+                            className="lg:hidden"
+                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050', cursor: onOpen ? 'pointer' : undefined }}
+                            onClick={onOpen}
                           >
-                            <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8'), fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
+                            <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
+                              {row.played && <span style={{ color: '#4de3ff' }}>[{row.total}] </span>}{row.nickname}
+                            </div>
+                          </td>
+                          {/* desktop: player */}
+                          <td
+                            className="hidden lg:table-cell"
+                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: onOpen ? 'pointer' : undefined }}
+                            onClick={onOpen}
+                          >
+                            <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
                               {row.played ? `#${ri + 1} ` : ''}{row.nickname}
                             </div>
                           </td>
-                          <td style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                          {/* desktop: TOTAL */}
+                          <td className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
                             <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
                               {row.played ? row.total : '—'}
                             </div>
