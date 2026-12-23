@@ -541,12 +541,12 @@ function RoomGameScreen() {
       if (s.score != null) userMap[uid].total += s.score
     })
 
-    // A player counts as finished once they've reached the final round. A skipped
-    // round (timed out with no answer typed) leaves no submission row, so requiring
-    // a row for every round would wrongly drop a diver who finished but missed one.
-    // Mirrors TODAY'S GAME's "played today" test.
+    // Anyone who submitted at least one round today has played their daily dive.
+    // A skipped/timed-out round (including the LAST round) leaves no submission row,
+    // so requiring every round — or specifically the final round — would wrongly
+    // drop a diver who finished but timed one out. Mirrors TODAY'S GAME's test.
     const completed = Object.values(userMap)
-      .filter((u) => u.rounds.has(totalRounds))
+      .filter((u) => u.rounds.size > 0)
       .sort((a, b) => b.total - a.total)
       .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
 

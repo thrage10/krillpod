@@ -207,9 +207,14 @@ function GroupDetailScreen() {
     const subsArr = (subs ?? []) as any[]
     const totalRounds = promptIds.length
 
+    // "Played today" = participated in today's dive at all. A dive where the player
+    // timed out one or more rounds (including the LAST round) leaves fewer than
+    // totalRounds submission rows and may have no row for the final round — so
+    // counting rows or requiring the last round wrongly shows BEGIN DESCENT for
+    // someone who already used their daily dive. This matches how todayPlayers
+    // (the TODAY'S GAME rows) is built: anyone with a submission is a player.
     const userSubs = subsArr.filter((s) => s.user_id === user.id)
-    const userHasLastRound = userSubs.some((s: any) => s.round === totalRounds)
-    setHasPlayedToday(totalRounds > 0 && (userSubs.length >= totalRounds || userHasLastRound))
+    setHasPlayedToday(userSubs.length > 0)
 
     const promptMap: Record<string, string> = {}
     for (const p of (todayPrompts ?? []) as any[]) {
