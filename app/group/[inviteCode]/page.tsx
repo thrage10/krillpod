@@ -286,7 +286,10 @@ function GroupDetailScreen() {
   }
 
   return (
-    <main className="min-h-screen p-6 max-w-md mx-auto">
+    <main className="min-h-screen p-6">
+      {/* Everything except TODAY'S GAME stays a fixed narrow column, centered,
+          identical on mobile and desktop (matches the groups-list page). */}
+      <div className="max-w-md mx-auto">
       {/* Back nav */}
       <button
         onClick={() => router.push('/group')}
@@ -345,10 +348,13 @@ function GroupDetailScreen() {
           </div>
         </div>
       )}
+      </div>
 
-      {/* Today's game panel */}
+      {/* Today's game panel — same narrow width as the rest on mobile, but a
+          wider container on desktop (lg+) so more prompt columns show before the
+          frozen-column scroll kicks in. Still centered. */}
       {hasPlayedToday ? (
-        <div className="mb-8" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
+        <div className="mb-8 max-w-md lg:max-w-5xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
           <div className="px-4 pt-4 pb-3">
             <p className="kp-foam uppercase tracking-wider text-xl">TODAY'S GAME</p>
           </div>
@@ -437,7 +443,7 @@ function GroupDetailScreen() {
           })()}
         </div>
       ) : todayPromptId ? (
-        <div className="kp-panel p-5 mb-8">
+        <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
           <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
           <button
             className="kp-btn-pink"
@@ -448,7 +454,7 @@ function GroupDetailScreen() {
           </button>
         </div>
       ) : (
-        <div className="kp-panel p-5 mb-8">
+        <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
           <p className="kp-drift uppercase tracking-wider text-lg">
             TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
           </p>
@@ -457,7 +463,7 @@ function GroupDetailScreen() {
 
       {/* Past games */}
       {rooms.filter((r) => r.prompt_date !== getGameDate()).length > 0 && (
-        <div>
+        <div className="max-w-md mx-auto">
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
             {rooms.filter((r) => r.prompt_date !== getGameDate()).map((r) => (
