@@ -117,7 +117,7 @@ export async function POST(req: Request) {
       room_id: roomId,
       user_id: userId,
       round,
-      raw_answer: hasAnswer ? answerText : null,
+      raw_answer: answerText, // '' on a no-answer timeout (column is NOT NULL)
       matched_answer: matchedAnswer,
       score: pointScore,
       time_ms: timeMsElapsed ?? null,
