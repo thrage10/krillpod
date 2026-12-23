@@ -155,6 +155,20 @@ const ICON_DISPLAY_SCALE: Partial<Record<number, number>> = {
 
 function PixelIcon({ pts, size }: { pts: number; size: number }) {
   const P = Math.round(size * 3)
+  // Score 0 (no valid answer): pixelated skull & crossbones, sized to match a 16-wide grid icon.
+  if (pts === 0) {
+    const px = 16 * P
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src="/skull.png"
+        alt="No match"
+        width={px}
+        height={px}
+        style={{ display: 'block', imageRendering: 'pixelated', flexShrink: 0 }}
+      />
+    )
+  }
   const grid = ICONS[pts] ?? ICONS[10]
   const tierColor = TIER_COLORS[pts] ?? '#4a7c59'
   const palette = ICON_PALETTES[pts]

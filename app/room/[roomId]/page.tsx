@@ -336,7 +336,10 @@ function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound
                       </div>
                     </>
                   ) : (
-                    <div style={{ position: 'absolute', left: '50%', top: 3, width: '8px', height: '1px', background: '#1b3050', transform: 'translateX(-50%)' }} />
+                    // Score 0: never left the surface — show the skull at the top.
+                    <div style={{ position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' }}>
+                      <TierBadge score={0} size={0.75} iconOnly />
+                    </div>
                   )}
                 </div>
               )
@@ -492,32 +495,63 @@ function RoomGameScreen() {
   const roomRef = useRef<Room | null>(null)
 
   const loadCompletedPlayers = useCallback(async () => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || !currentRoom.prompt_date) return
     const supabase = createClient()
-    const { data } = await supabase
+    const totalRounds = totalRoundsRef.current
+
+    // Each player gets one dive per day shared across all their groups, and rooms
+    // are per-group — so a group member may have dived from a different group's
+    // room (a different room_id) for the same day. Aggregate submissions across
+    // every room with this room's prompt_date, scoped to this group's members
+    // (mirrors the group page's TODAY'S GAME), so the pod leaderboard shows
+    // everyone in the group who dived today, not just those who used this room.
+    let memberIds: string[] = []
+    if (currentRoom.group_id) {
+      const { data: memberRows } = await supabase
+        .from('group_members')
+        .select('user_id')
+        .eq('group_id', currentRoom.group_id)
+      memberIds = (memberRows ?? []).map((r: any) => r.user_id as string)
+    }
+
+    const { data: todayRooms } = await supabase
+      .from('rooms')
+      .select('id')
+      .eq('prompt_date', currentRoom.prompt_date)
+    const todayRoomIds = (todayRooms ?? []).map((r: any) => r.id as string)
+    if (todayRoomIds.length === 0) { setCompletedLeaderboard([]); return }
+
+    let query = supabase
       .from('submissions')
-      .select('user_id, score, users(nickname)')
-      .eq('room_id', roomId)
+      .select('user_id, round, score, users(nickname)')
+      .in('room_id', todayRoomIds)
+    if (memberIds.length > 0) query = query.in('user_id', memberIds)
+    const { data } = await query
 
     if (!data) return
 
-    const userMap: Record<string, { nickname: string; total: number; count: number }> = {}
-    data.forEach((s: any) => {
+    const userMap: Record<string, { nickname: string; total: number; rounds: Set<number> }> = {}
+    ;(data as any[]).forEach((s: any) => {
       const uid = s.user_id
-      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, count: 0 }
-      userMap[uid].count++
-      if (s.score != null) {
-        userMap[uid].total += s.score
-      }
+      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Set() }
+      // Dedupe by round so a stray duplicate (or a second room) can't double-count.
+      if (userMap[uid].rounds.has(s.round)) return
+      userMap[uid].rounds.add(s.round)
+      if (s.score != null) userMap[uid].total += s.score
     })
 
-    const total = totalRoundsRef.current
+    // A player counts as finished once they've reached the final round. A skipped
+    // round (timed out with no answer typed) leaves no submission row, so requiring
+    // a row for every round would wrongly drop a diver who finished but missed one.
+    // Mirrors TODAY'S GAME's "played today" test.
     const completed = Object.values(userMap)
-      .filter((u) => u.count >= total)
+      .filter((u) => u.rounds.has(totalRounds))
       .sort((a, b) => b.total - a.total)
       .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
 
     setCompletedLeaderboard(completed)
-  }, [roomId])
+  }, [])
 
   const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
     const supabase = createClient()
@@ -1092,7 +1126,7 @@ function RoomGameScreen() {
                           </span>
                         </>
                       ) : (
-                        <span style={{ fontSize: '18px', color: '#1b3050' }}>—</span>
+                        <TierBadge score={0} size={0.75} iconOnly />
                       )}
                       <span style={{ fontSize: '14px', color: item.expanded ? '#4de3ff' : '#7d93b8', marginTop: '4px' }}>
                         {item.expanded ? '▲' : '▼'}
@@ -1350,6 +1384,9 @@ function RoomGameScreen() {
                   </div>
                 ) : (
                   <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '24px 18px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
+                      <TierBadge score={0} size={2.5} iconOnly />
+                    </div>
                     <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '36px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '6px' }}>
                       {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
                     </div>
@@ -1508,7 +1545,7 @@ function RoomGameScreen() {
                   {s.score ? (
                     <TierBadge score={s.score} size={0.75} />
                   ) : (
-                    <span className="kp-drift text-lg">—</span>
+                    <TierBadge score={0} size={0.75} iconOnly />
                   )}
                 </div>
               ))}

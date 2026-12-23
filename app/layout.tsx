@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { VT323 } from "next/font/google";
 import "./globals.css";
 
@@ -22,6 +22,14 @@ export const metadata: Metadata = {
     title: "KRILLPOD",
     description: "Krillion with your pod. Dive with friends.",
   },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // Deliberately NOT locking zoom (no maximumScale / userScalable) — keep
+  // pinch-to-zoom available for accessibility.
+  themeColor: "#050a14",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

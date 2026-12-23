@@ -49,6 +49,7 @@ export default function KrillLogo({ size = 1 }: { size?: number }) {
       height={totalH}
       viewBox={`0 0 ${totalW} ${totalH}`}
       aria-label="School of krill"
+      style={{ maxWidth: '100%', height: 'auto' }}
     >
       {positions.map((pos, i) => (
         <g key={i} transform={`translate(${pos.x}, ${pos.y}) scale(${scale})`}>

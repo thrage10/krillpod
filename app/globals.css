@@ -11,6 +11,16 @@
   --kp-pink: #ff5d8f;
 }
 
+html,
+body {
+  /* Prevent any stray wide element (big title, logo, wide table) from
+     widening the whole page — which on iOS Safari forces a wrong initial
+     zoom. Wide content (e.g. TODAY'S GAME) scrolls inside its own
+     overflow-x:auto container instead. */
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   background: var(--kp-abyss);
   color: var(--kp-foam);

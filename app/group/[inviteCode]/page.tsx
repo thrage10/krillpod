@@ -307,7 +307,7 @@ function GroupDetailScreen() {
         <div className="flex justify-center mb-3">
           <KrillLogo size={1} />
         </div>
-        <h1 className="kp-title text-7xl mb-2">KRILLPOD</h1>
+        <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
         <h2 className="kp-cyan text-3xl tracking-wider uppercase"
           style={{ textShadow: '0 0 20px #4de3ff4d' }}>
           {group?.name}
