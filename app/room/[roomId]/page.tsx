@@ -19,6 +19,25 @@ import TierBadge from '@/components/TierBadge'
 
 const ROUND_SECONDS = 28
 
+// Per-user, per-room record of when the current round's timer started, kept in
+// localStorage so a page refresh RESUMES the dive and keeps the timer running
+// (the player loses only the few seconds the refresh took) instead of restarting
+// the round or being bounced out. The key includes the roomId, so each day's new
+// room gets a fresh entry automatically.
+function roundStartKey(roomId: string, userId: string) {
+  return `krillpod_round_${roomId}_${userId}`
+}
+function saveRoundStart(roomId: string, userId: string, round: number, startedAt: string) {
+  try { localStorage.setItem(roundStartKey(roomId, userId), JSON.stringify({ round, startedAt })) } catch {}
+}
+function loadRoundStart(roomId: string, userId: string): { round: number; startedAt: string } | null {
+  try {
+    const raw = localStorage.getItem(roundStartKey(roomId, userId))
+    const p = raw ? JSON.parse(raw) : null
+    return p && typeof p.round === 'number' && typeof p.startedAt === 'string' ? p : null
+  } catch { return null }
+}
+
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { nickname: string; total: number }
@@ -764,7 +783,13 @@ function RoomGameScreen() {
   }, [isGameComplete, room, loadPostgame, loadCompletedPlayers])
 
   useEffect(() => {
-    if (!user) { router.push('/'); return }
+    // Read the user straight from localStorage here. This effect only runs on the
+    // client, so this is always populated for a logged-in player — unlike the
+    // render-closure `user`, which is null during the server/first render. Relying
+    // on that stale value is what could bounce a refreshing player to `/` (and on
+    // to the group page, looking "as if the dive was done").
+    const localUser = getLocalUser()
+    if (!localUser) { router.push('/'); return }
 
     const supabase = createClient()
     let channel: ReturnType<typeof supabase.channel> | null = null
@@ -776,12 +801,14 @@ function RoomGameScreen() {
       // fresh dive load for the new room/player.
       postgameRequestedRef.current = false
 
-      const { data: r } = await supabase
-        .from('rooms')
-        .select('*')
-        .eq('id', roomId)
-        .single()
-
+      let r = (await supabase.from('rooms').select('*').eq('id', roomId).single()).data
+      if (!r && !cancelled) {
+        // One transient-null retry before giving up, so a hiccup on refresh never
+        // kicks a mid-dive player out of their room.
+        await new Promise((res) => setTimeout(res, 400))
+        r = (await supabase.from('rooms').select('*').eq('id', roomId).single()).data
+      }
+      if (cancelled) return
       if (!r) { router.push('/'); return }
 
       if (r.prompt_ids?.length) {
@@ -848,12 +875,12 @@ function RoomGameScreen() {
       // For async rooms, start the user at their own first unanswered round,
       // not the server's current_round (which advances as others finish).
       let userStartRound = r.mode === 'sync' ? (r.current_round ?? 1) : 1
-      if (r.mode === 'async' && user) {
+      if (r.mode === 'async' && localUser) {
         const { data: userSubs } = await supabase
           .from('submissions')
           .select('round, score')
           .eq('room_id', roomId)
-          .eq('user_id', user.id)
+          .eq('user_id', localUser.id)
         const completedCount = (userSubs ?? []).length
         const totalScore = (userSubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0)
         setMyTotalScore(totalScore)
@@ -879,18 +906,29 @@ function RoomGameScreen() {
       setLocalRound(userStartRound)
       localRoundRef.current = userStartRound
       if (r.status === 'active' || (r.mode === 'async' && r.status === 'revealed')) {
-        // Sync: use server timestamp so all clients share the same countdown.
-        // Async: start fresh from now — round_started_at is set at room creation and would be stale.
-        // Also start timer for async+revealed so late-joining players can still play.
-        const timerStart = r.mode === 'sync' && r.round_started_at
-          ? r.round_started_at
-          : new Date().toISOString()
-        startTimer(timerStart)
+        if (r.mode === 'sync') {
+          // Sync: use the server timestamp so all clients share the same countdown.
+          startTimer(r.round_started_at ?? new Date().toISOString())
+        } else {
+          // Async: resume THIS round's timer across a refresh. If we saved a start
+          // for the round the player is resuming into, continue from it (the clock
+          // keeps running, so a mid-round refresh costs only the refresh time);
+          // otherwise this is a fresh entry into the round, so start now.
+          const saved = loadRoundStart(roomId, localUser!.id)
+          let startedAt: string
+          if (saved && saved.round === userStartRound) {
+            startedAt = saved.startedAt
+          } else {
+            startedAt = new Date().toISOString()
+            saveRoundStart(roomId, localUser!.id, userStartRound, startedAt)
+          }
+          startTimer(startedAt)
+        }
       }
       // Auto-join async rooms — no lobby gate needed (also covers revealed rooms for late joiners)
       if (r.mode === 'async' && (r.status === 'active' || r.status === 'revealed')) {
         await supabase.from('room_members').upsert(
-          { room_id: roomId, user_id: user!.id },
+          { room_id: roomId, user_id: localUser!.id },
           { onConflict: 'room_id,user_id', ignoreDuplicates: true }
         )
       }
@@ -1049,6 +1087,9 @@ function RoomGameScreen() {
       submittingRef.current = false
       setSubmitting(false)
       const now = new Date().toISOString()
+      // Persist this round's start so a refresh mid-round resumes the running timer.
+      const lu = getLocalUser()
+      if (roomRef.current?.mode === 'async' && lu) saveRoundStart(roomId, lu.id, next, now)
       startTimer(now)
       setIsTransitioning(false)
       setJustEnteredRound(true)
