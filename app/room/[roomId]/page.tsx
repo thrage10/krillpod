@@ -38,6 +38,62 @@ function loadRoundStart(roomId: string, userId: string): { round: number; starte
   } catch { return null }
 }
 
+type DiveSub = { round: number; matched_answer: string | null; raw_answer: string | null; score: number | null }
+
+// Read a player's dive for the day this room belongs to — from whichever group's
+// room they actually dived in, not just this one.
+//
+// Each player gets ONE dive per day, shared across all their groups, but rooms
+// are per-group (see /api/room). So a member of several groups dives from a
+// single group's room, and opening the game from a DIFFERENT group's "PAST
+// GAMES" list (or tapping that player's TODAY'S GAME row there) lands on a room
+// that holds none of their submissions. Every room for a given prompt_date is
+// built from the same canonical prompts in the same order, so round N is the
+// same prompt in every room that day — which lets us fall back to a sibling
+// room. Prefer this room's rows; otherwise use the player's rows from any room
+// sharing the prompt_date. This mirrors how the pod leaderboard
+// (loadCompletedPlayers) already aggregates cross-room, which is why the
+// leaderboard was always right while the per-player dive detail could come up
+// empty. Throws only on the first query's error, so the caller can offer a retry.
+async function fetchDiveSubs(
+  supabase: ReturnType<typeof createClient>,
+  roomId: string,
+  promptDate: string | null | undefined,
+  targetUserId: string,
+): Promise<DiveSub[]> {
+  const { data: here, error } = await supabase
+    .from('submissions')
+    .select('round, matched_answer, raw_answer, score')
+    .eq('room_id', roomId)
+    .eq('user_id', targetUserId)
+  if (error) throw error
+  if ((here?.length ?? 0) > 0 || !promptDate) return (here ?? []) as DiveSub[]
+
+  // No rows in this room — the dive was done from a sibling group's room that day.
+  const { data: siblingRooms } = await supabase
+    .from('rooms')
+    .select('id')
+    .eq('prompt_date', promptDate)
+  const siblingIds = (siblingRooms ?? [])
+    .map((r: { id: string }) => r.id)
+    .filter((id: string) => id !== roomId)
+  if (siblingIds.length === 0) return []
+
+  const { data: elsewhere } = await supabase
+    .from('submissions')
+    .select('round, matched_answer, raw_answer, score')
+    .in('room_id', siblingIds)
+    .eq('user_id', targetUserId)
+
+  // One dive per day, but guard against rows in more than one sibling room by
+  // keeping the first row seen per round.
+  const byRound: Record<number, DiveSub> = {}
+  for (const s of (elsewhere ?? []) as DiveSub[]) {
+    if (!byRound[s.round]) byRound[s.round] = s
+  }
+  return Object.values(byRound)
+}
+
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { nickname: string; total: number }
@@ -627,12 +683,10 @@ function RoomGameScreen() {
     const supabase = createClient()
     // In view mode show the clicked player's dive; otherwise the current user's.
     const targetUserId = viewUserId ?? user.id
-    const { data: userSubs, error } = await supabase
-      .from('submissions')
-      .select('round, matched_answer, raw_answer, score')
-      .eq('room_id', roomId)
-      .eq('user_id', targetUserId)
-    if (error) { setPostgameError(true); return }
+    let userSubs: DiveSub[]
+    try {
+      userSubs = await fetchDiveSubs(supabase, roomId, room.prompt_date, targetUserId)
+    } catch { setPostgameError(true); return }
     setMyTotalScore(userSubs.reduce((sum, s) => sum + (s.score ?? 0), 0))
     setPostgameData((room.prompt_ids ?? []).map((promptId, idx) => {
       const sub = userSubs.find((s) => s.round === idx + 1)
@@ -841,17 +895,16 @@ function RoomGameScreen() {
       // manual refresh, because the room component stays mounted and the loader's
       // "load once" ref blocked the reload.
       if (viewUserId) {
-        const [{ data: vu }, { data: vsubs }] = await Promise.all([
+        const [{ data: vu }, vsubs] = await Promise.all([
           supabase.from('users').select('nickname').eq('id', viewUserId).single(),
-          supabase.from('submissions')
-            .select('round, matched_answer, raw_answer, score')
-            .eq('room_id', roomId).eq('user_id', viewUserId),
+          // Cross-room: this player may have dived from a different group's room.
+          fetchDiveSubs(supabase, roomId, r.prompt_date, viewUserId).catch(() => [] as DiveSub[]),
         ])
         if (cancelled) return
         setViewNickname(vu?.nickname ?? null)
-        setMyTotalScore((vsubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0))
+        setMyTotalScore((vsubs ?? []).reduce((sum: number, s) => sum + (s.score ?? 0), 0))
         setPostgameData((r.prompt_ids ?? []).map((promptId: string, idx: number) => {
-          const sub = (vsubs ?? []).find((s: any) => s.round === idx + 1)
+          const sub = (vsubs ?? []).find((s) => s.round === idx + 1)
           return {
             round: idx + 1,
             promptId,
