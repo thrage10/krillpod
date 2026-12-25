@@ -50,8 +50,8 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
             <DiveDetails key={player.userId} day={day} player={player} title={`${whose} DIVE`} myUserId={myUserId} />
           </div>
         )}
-        {members}
         {player && <DepthChart scores={player.rounds.map(r => r?.score ?? null)} title={`${whose} DEPTH`} />}
+        {members}
       </div>
     </>
   )
