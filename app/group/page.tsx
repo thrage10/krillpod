@@ -99,7 +99,6 @@ function HomeScreen() {
           <KrillLogo size={1} />
         </div>
         <h1 className="kp-title text-7xl mb-2">KRILLPOD</h1>
-        <p className="kp-drift tracking-widest uppercase text-lg">KRILLION WITH YOUR POD</p>
       </div>
 
       <div className="flex items-center justify-between mb-4">

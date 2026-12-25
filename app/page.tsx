@@ -49,10 +49,7 @@ export default function LandingPage() {
         <div className="flex justify-center mb-4">
           <KrillLogo size={1} />
         </div>
-        <h1 className="kp-title text-7xl text-center mb-3">KRILLPOD</h1>
-        <p className="kp-drift text-center mb-10 tracking-widest uppercase text-lg">
-          KRILLION WITH YOUR POD
-        </p>
+        <h1 className="kp-title text-7xl text-center mb-10">KRILLPOD</h1>
         <div className="flex flex-col gap-4">
           <input
             className="kp-input"
