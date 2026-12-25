@@ -4,7 +4,7 @@
  * Dive screen — one player's Krillion game for one day.
  * Route: /dive/[date]          your dive: play today's, or recap a finished one
  *        ?player=<userId>      read-only recap of someone else's dive
- *        ?group=<inviteCode>   the group page to go back to
+ *        ?group=<inviteCode>   the group page to go back to (otherwise home)
  * Runs the rounds, countdown timer, live scoring, and the post-game
  * "dive complete" recap screen.
  */
@@ -507,6 +507,7 @@ function DiveScreen() {
   const searchParams = useSearchParams()
   const viewUserId = searchParams.get('player')
   const groupCode = searchParams.get('group')
+  const backTo = groupCode ? `/group/${groupCode}` : '/group'
   const isViewingOther = !!viewUserId && viewUserId !== user?.id
 
   // The day's prompts in round order; null until loaded.
@@ -978,8 +979,8 @@ function DiveScreen() {
         <p className="kp-drift uppercase tracking-wider text-lg mb-8" style={{ lineHeight: 1.5 }}>
           Yesterday&apos;s Krillion expired.<br />Check back soon for your next dive.
         </p>
-        <button className="kp-btn-cyan" onClick={() => router.push(groupCode ? `/group/${groupCode}` : '/group')}>
-          ▲ BACK TO GROUP ▲
+        <button className="kp-btn-cyan" onClick={() => router.push(backTo)}>
+          ▲ BACK TO SURFACE ▲
         </button>
       </main>
     )
@@ -990,12 +991,9 @@ function DiveScreen() {
       return (
         <main className="min-h-screen p-6 w-full max-w-md mx-auto">
           <button
-            aria-label="Back to group"
-            onClick={() => {
-              // Full navigation to guarantee group page remounts and re-fetches data
-              if (groupCode) window.location.href = `/group/${groupCode}`
-              else router.back()
-            }}
+            aria-label="Back"
+            // Full navigation, so the page we go back to loads fresh scores
+            onClick={() => { window.location.href = backTo }}
             style={{ display: 'flex', alignItems: 'center', width: '44px', height: '44px', margin: '-12px 0 0 -4px', background: 'none', border: 'none', cursor: 'pointer', color: '#7d93b8' }}
           >
             <svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">

@@ -3,7 +3,7 @@
 /**
  * Group Detail screen — one group's home page.
  * Route: /group/[inviteCode]  (this URL is the shareable invite link)
- * Shows TODAY'S GAME results, the member list, and the button to start
+ * Shows TODAY'S GAME results, the member list, and your button for
  * today's dive. Dives belong to players, so this is a view of its members' dives.
  */
 
@@ -16,6 +16,7 @@ import { getGameDate } from '@/lib/game-date'
 import type { Group } from '@/lib/types'
 import { TIER_POINTS, TIER_LABELS } from '@/lib/types'
 import KrillLogo from '@/components/KrillLogo'
+import TodaysDive, { type DiveStatus } from '@/components/TodaysDive'
 
 type TodayPlayer = {
   nickname: string
@@ -187,8 +188,7 @@ function GroupDetailScreen() {
   const [members, setMembers] = useState<{ nickname: string }[]>([])
   const [pastDates, setPastDates] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-  const [hasPromptsToday, setHasPromptsToday] = useState(false)
-  const [hasPlayedToday, setHasPlayedToday] = useState(false)
+  const [myDive, setMyDive] = useState<DiveStatus>({ prompts: 0, answered: 0, total: 0 })
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
   const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
   // Past-game recap (opened from PAST GAMES): the whole group's table for a
@@ -244,10 +244,14 @@ function GroupDetailScreen() {
         .order('prompt_date', { ascending: false }),
     ])
 
-    setHasPromptsToday(today.numRounds > 0)
     setTodayPlayers(today.players)
-    // Any answer at all means today's dive is used up, even if some rounds timed out.
-    setHasPlayedToday(today.players.some(p => p.userId === user?.id))
+    const me = today.players.find(p => p.userId === user?.id)
+    setMyDive({
+      prompts: today.numRounds,
+      // A timed-out round is saved as an empty answer; null means not reached yet.
+      answered: me?.rounds.filter(r => r.answer !== null).length ?? 0,
+      total: me?.total ?? 0,
+    })
 
     // Lifetime logbook. A dive still in progress would drag its player's average down.
     const finished = (dives ?? []).filter(d => d.prompt_date < gameDate || d.rounds >= today.numRounds)
@@ -356,7 +360,7 @@ function GroupDetailScreen() {
         }}
         className="hover:text-[#4de3ff] transition-colors"
       >
-        ← MY GROUPS
+        ← HOME
       </button>
 
       {/* Header */}
@@ -377,7 +381,8 @@ function GroupDetailScreen() {
           scrolls with frozen player + TOTAL columns); on desktop (lg+) a wide
           centered container where the whole table fits with no scroll at all
           (see .kp-today-* rules in globals.css). */}
-      {hasPlayedToday ? (
+      {/* The table gives away the answers, so it waits until your own dive is finished. */}
+      {myDive.prompts > 0 && myDive.answered >= myDive.prompts ? (
         <GameRecapTable
           title="TODAY'S GAME"
           players={todayPlayers}
@@ -385,21 +390,9 @@ function GroupDetailScreen() {
           currentNickname={user?.nickname}
           onOpenRow={(userId) => openDive(getGameDate(), userId)}
         />
-      ) : hasPromptsToday ? (
-        <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
-          <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
-          <button
-            className="kp-btn-pink"
-            onClick={() => openDive(getGameDate())}
-          >
-            BEGIN DESCENT
-          </button>
-        </div>
       ) : (
-        <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
-          <p className="kp-drift uppercase tracking-wider text-lg">
-            TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
-          </p>
+        <div className="max-w-md mx-auto">
+          <TodaysDive {...myDive} onOpen={() => openDive(getGameDate())} />
         </div>
       )}
 

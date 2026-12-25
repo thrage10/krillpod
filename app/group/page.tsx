@@ -1,10 +1,10 @@
 'use client'
 
 /**
- * My Groups list — the signed-in user's home base.
+ * Home — the signed-in user's home base.
  * Route: /group
- * Lists the groups you belong to, plus forms to join an existing group or
- * create a new one.
+ * Starts today's dive, and lists the groups you belong to, plus forms to join an
+ * existing group or create a new one.
  */
 
 import { Suspense } from 'react'
@@ -13,12 +13,15 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import posthog from 'posthog-js'
 import { getLocalUser, syncLocalUser, clearLocalUser } from '@/lib/identity'
+import { getGameDate } from '@/lib/game-date'
 import type { Group } from '@/lib/types'
+import TodaysDive, { type DiveStatus } from '@/components/TodaysDive'
 import KrillLogo from '@/components/KrillLogo'
 
-function MyGroupsListScreen() {
+function HomeScreen() {
   const router = useRouter()
   const [groups, setGroups] = useState<Group[]>([])
+  const [dive, setDive] = useState<DiveStatus>({ prompts: 0, answered: 0, total: 0 })
   const [loading, setLoading] = useState(true)
   const [groupName, setGroupName] = useState('')
   const [joining, setJoining] = useState(false)
@@ -30,16 +33,19 @@ function MyGroupsListScreen() {
     syncLocalUser().then((synced) => {
       if (!synced) { router.push('/'); return }
       setUser(synced)
-      loadGroups(synced.id)
+      load(synced.id)
     })
   }, [])
 
-  async function loadGroups(userId: string) {
+  async function load(userId: string) {
     const supabase = createClient()
-    const { data } = await supabase
-      .from('group_members')
-      .select('groups(*)')
-      .eq('user_id', userId)
+    const date = getGameDate()
+    const [{ data }, { count: prompts }, { data: today }] = await Promise.all([
+      supabase.from('group_members').select('groups(*)').eq('user_id', userId),
+      supabase.from('prompts').select('id', { count: 'exact', head: true }).eq('prompt_date', date),
+      supabase.from('dives').select('rounds, total').eq('user_id', userId).eq('prompt_date', date).maybeSingle(),
+    ])
+    setDive({ prompts: prompts ?? 0, answered: today?.rounds ?? 0, total: today?.total ?? 0 })
 
     const fetched: Group[] = (data ?? [])
       .map((r: any) => r.groups)
@@ -116,9 +122,11 @@ function MyGroupsListScreen() {
         </button>
       </div>
 
+      <TodaysDive {...dive} onOpen={() => router.push(`/dive/${getGameDate()}`)} />
+
       {groups.length > 0 ? (
-        <div style={{ border: '2px solid #ff4444', boxShadow: '0 0 20px #ff444420', padding: '14px', marginBottom: '24px' }}>
-          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#ff4444', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
+        <div style={{ border: '2px solid #1b3050', padding: '14px', marginBottom: '24px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
           <div className="flex flex-col gap-3">
             {groups.map((g) => (
               <button
@@ -126,16 +134,16 @@ function MyGroupsListScreen() {
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
                 style={{
-                  background: '#ff5d8f',
-                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
+                  background: '#101d33',
+                  boxShadow: '0 0 0 1px #1b3050',
                   fontFamily: 'var(--font-vt323), monospace',
                   border: 'none',
                   cursor: 'pointer',
                   width: '100%',
-                  color: '#050a14',
+                  color: '#e8f1ff',
                 }}
               >
-                <span className="tracking-wider text-2xl uppercase font-bold">{g.name}</span>
+                <span className="tracking-wider text-2xl uppercase">{g.name}</span>
               </button>
             ))}
           </div>
@@ -204,14 +212,14 @@ function MyGroupsListScreen() {
   )
 }
 
-export default function MyGroupsListPage() {
+export default function HomePage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <MyGroupsListScreen />
+      <HomeScreen />
     </Suspense>
   )
 }
