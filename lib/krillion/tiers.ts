@@ -11,9 +11,9 @@ const ACTION_NAME = 'renderDailyAnswerRound'
 // Krillion tier -> points, matching TIER_POINTS.
 const TIER_SCORE: Record<string, number> = { plankton: 10, schooler: 30, rare: 60, deepcut: 85, krillion: 100 }
 
-// We only keep a few answers per tier: the recap shows a couple of examples each,
-// with spares for when the pod already said one. The full list can be 10,000+.
-const KEEP_PER_TIER = 6
+// The recap shows up to 8 answers per tier, so keep spares for when the pod already
+// said some of these. The full list can be 10,000+.
+const KEEP_PER_TIER = 16
 
 type TieredAnswer = { answer: string; displayAnswer?: string; tier: string; quip?: string }
 

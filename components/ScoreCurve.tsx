@@ -29,8 +29,10 @@ const clip = (name: string) => (name.length > 10 ? `${name.slice(0, 9)}…` : na
 export type PodScore = { userId: string; nickname: string; total: number; isMe: boolean }
 
 // Where a score landed among everyone who played Krillion today, with the rest of
-// the pod marked on the same curve. Renders nothing if the curve can't be loaded.
-export default function ScoreCurve({ score, label, pod }: { score: number; label: string; pod: PodScore[] }) {
+// the pod and the pod's average marked on the same curve. Renders nothing if the curve can't be loaded.
+export default function ScoreCurve({ score, label, pod, podAverage }: {
+  score: number; label: string; pod: PodScore[]; podAverage: number | null
+}) {
   const [curve, setCurve] = useState<Curve | null>(null)
 
   useEffect(() => {
@@ -78,19 +80,23 @@ export default function ScoreCurve({ score, label, pod }: { score: number; label
   // Pod names sit above the curve, each moved up until it clears the line and the
   // names already placed.
   const placed: { left: number; right: number; y: number }[] = []
-  const markers = [...pod].sort((a, b) => a.total - b.total).map(p => {
-    const name = p.isMe ? 'YOU' : clip(p.nickname).toUpperCase()
+  const place = (name: string, dotX: number) => {
     const half = name.length * 2.4 + 3
-    const dotX = xOf(p.total)
     const textX = Math.min(Math.max(dotX, half), W - half)
     const left = textX - half, right = textX + half
     let textY = Math.min(yAt(left), yAt(dotX), yAt(right)) - 6
     const blocked = () => placed.some(o => left < o.right && right > o.left && Math.abs(textY - o.y) < LABEL_H)
     while (blocked()) textY -= 1
     placed.push({ left, right, y: textY })
-    return { ...p, name, dotX, dotY: yAt(dotX), textX, textY }
-  })
-  const top = Math.min(0, ...markers.map(m => m.textY - LABEL_H))
+    return { name, dotX, dotY: yAt(dotX), textX, textY }
+  }
+  const markers = [...pod].sort((a, b) => a.total - b.total).map(p => ({
+    ...p,
+    ...place(p.isMe ? 'YOU' : clip(p.nickname).toUpperCase(), xOf(p.total)),
+  }))
+  // Placed last, so it sits above any names near it.
+  const average = podAverage === null ? null : place('POD AVG', xOf(podAverage))
+  const top = Math.min(0, ...placed.map(l => l.y - LABEL_H))
 
   const labelX = Math.min(Math.max(x, 16), W - 16)
   const better = curve.betterThan >= 99.5 ? curve.betterThan.toFixed(2) : curve.betterThan
@@ -114,6 +120,12 @@ export default function ScoreCurve({ score, label, pod }: { score: number; label
           <text key={s} x={xOf(s)} y="97" fontSize="10" fill="#7d93b8" opacity="0.7"
             textAnchor={s === 0 ? 'start' : s === MAX_DAY_SCORE ? 'end' : 'middle'}>{s}</text>
         ))}
+        {average && (
+          <>
+            <line x1={average.dotX} y1={average.textY + 3} x2={average.dotX} y2={BASE} stroke="#ffd166" strokeWidth="1" strokeDasharray="3 2.5" />
+            <text x={average.textX} y={average.textY} fontSize="10" fill="#ffd166" textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{average.name}</text>
+          </>
+        )}
         {/* Lines first, so they pass behind every name */}
         {markers.map(m => (
           <line key={m.userId} x1={m.dotX} y1={m.dotY} x2={m.textX} y2={m.textY + 2} stroke="#e8f1ff" strokeWidth="0.6" strokeOpacity="0.4" />

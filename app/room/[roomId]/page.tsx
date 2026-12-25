@@ -15,6 +15,8 @@ import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
 import type { Room, Submission, Answer } from '@/lib/types'
 import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
+import { podAwards, type PodAnswer } from '@/lib/awards'
+import PodAwards from '@/components/PodAwards'
 import ScoreCurve from '@/components/ScoreCurve'
 import TierBadge from '@/components/TierBadge'
 
@@ -98,7 +100,6 @@ async function fetchDiveSubs(
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { userId: string; nickname: string; total: number }
-type PodAnswer = { userId: string; nickname: string; answer: string | null; score: number | null }
 type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
 type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
 type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
@@ -431,8 +432,8 @@ function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound
   )
 }
 
-// Example answers shown per tier.
-const EXAMPLES_PER_TIER = 2
+// Answers shown per tier: the pod's first, then examples to fill up.
+const ANSWERS_PER_TIER = 8
 
 const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
 
@@ -444,7 +445,7 @@ const CHIP_COLORS = {
 }
 
 // One prompt's answers by tier, shallow to deep: what the pod said (named under the
-// chip) plus a couple of example answers. Pod scores are the ones Krillion gave at
+// chip) plus example answers. Pod scores are the ones Krillion gave at
 // play time. Example tiers are Krillion's own, saved by the update-popularity cron;
 // older days only have a popularity guess that is often wrong, so those are skipped.
 function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
@@ -467,7 +468,7 @@ function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
     return {
       tier,
       pod: [...pod.values()],
-      others: inTier.filter(a => !said.has(a.name.toLowerCase())).slice(0, EXAMPLES_PER_TIER),
+      others: inTier.filter(a => !said.has(a.name.toLowerCase())).slice(0, Math.max(0, ANSWERS_PER_TIER - pod.size)),
       quip: tier === 100 && inTier.length === 1 ? inTier[0].quip : undefined,
     }
   }).filter(t => t.pod.length + t.others.length > 0)
@@ -609,20 +610,20 @@ function RoomGameScreen() {
 
     let query = supabase
       .from('submissions')
-      .select('user_id, round, raw_answer, matched_answer, score, users(nickname)')
+      .select('user_id, round, raw_answer, matched_answer, score, time_ms, users(nickname)')
       .in('room_id', todayRoomIds)
     if (memberIds.length > 0) query = query.in('user_id', memberIds)
     const { data } = await query
 
     if (!data) return
 
-    const userMap: Record<string, { nickname: string; total: number; rounds: Map<number, { answer: string | null; score: number | null }> }> = {}
+    const userMap: Record<string, { nickname: string; total: number; rounds: Map<number, Pick<PodAnswer, 'answer' | 'score' | 'timeMs'>> }> = {}
     ;(data as any[]).forEach((s: any) => {
       const uid = s.user_id
       if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Map() }
       // Dedupe by round so a stray duplicate (or a second room) can't double-count.
       if (userMap[uid].rounds.has(s.round)) return
-      userMap[uid].rounds.set(s.round, { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null })
+      userMap[uid].rounds.set(s.round, { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null, timeMs: s.time_ms ?? null })
       if (s.score != null) userMap[uid].total += s.score
     })
 
@@ -647,6 +648,8 @@ function RoomGameScreen() {
           nickname: u.nickname,
           answer: u.rounds.get(round)?.answer ?? null,
           score: u.rounds.get(round)?.score ?? null,
+          timeMs: u.rounds.get(round)?.timeMs ?? null,
+          recorded: u.rounds.has(round),
         }))
         .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     }
@@ -1248,6 +1251,19 @@ function RoomGameScreen() {
   if (room.mode === 'async' && isGameComplete) {
       return (
         <main className="min-h-screen p-6 w-full max-w-md mx-auto">
+          <button
+            aria-label="Back to group"
+            onClick={() => {
+              // Full navigation to guarantee group page remounts and re-fetches data
+              if (groupCode) window.location.href = `/group/${groupCode}`
+              else router.back()
+            }}
+            style={{ display: 'flex', alignItems: 'center', width: '44px', height: '44px', margin: '-12px 0 0 -4px', background: 'none', border: 'none', cursor: 'pointer', color: '#7d93b8' }}
+          >
+            <svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+              <path d="M12 2 3 11l9 9" />
+            </svg>
+          </button>
           <div className="mb-6">
             <h1 className="kp-pink text-4xl tracking-widest uppercase"
               style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
@@ -1266,24 +1282,16 @@ function RoomGameScreen() {
               pod={completedLeaderboard
                 .filter(p => p.userId !== (viewUserId ?? user?.id))
                 .map(p => ({ ...p, isMe: p.userId === user?.id }))}
+              podAverage={completedLeaderboard.length > 1
+                ? Math.round(completedLeaderboard.reduce((sum, p) => sum + p.total, 0) / completedLeaderboard.length)
+                : null}
             />
           )}
 
           {/* Prompt score icons — one per round */}
           {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} title={isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'} />}
 
-          {/* Back to group — above the dive breakdown, below the depth chart */}
-          <button
-            className="kp-btn-cyan"
-            onClick={() => {
-              // Full navigation to guarantee group page remounts and re-fetches data
-              if (groupCode) window.location.href = `/group/${groupCode}`
-              else router.back()
-            }}
-            style={{ marginBottom: '24px' }}
-          >
-            BACK TO GROUP
-          </button>
+          <PodAwards awards={podAwards(podAnswers)} myUserId={user?.id} />
 
           {/* Per-round breakdown */}
           <div className="mb-6">
@@ -1364,39 +1372,6 @@ function RoomGameScreen() {
                 </div>
               )
             })}
-          </div>
-
-          {/* Pod leaderboard */}
-          <div className="mb-8">
-            <p className="kp-drift uppercase tracking-widest text-base mb-3">
-              {completedLeaderboard.length > 0 ? 'POD LEADERBOARD' : 'WAITING FOR OTHERS...'}
-            </p>
-            {completedLeaderboard.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                {completedLeaderboard.map(({ nickname, total }, i) => (
-                  <div
-                    key={nickname}
-                    className="flex items-center justify-between px-4 py-3"
-                    style={{
-                      background: '#101d33',
-                      boxShadow: nickname === user?.nickname
-                        ? '0 0 0 1px #4de3ff60, inset 0 0 10px #4de3ff10'
-                        : '0 0 0 1px #1b3050',
-                    }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="kp-drift text-xl" style={{ minWidth: '20px' }}>{i + 1}</span>
-                      <span className="uppercase tracking-wider text-xl">{nickname}</span>
-                    </div>
-                    <span className="kp-pink text-2xl">{total} PTS</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="kp-drift uppercase tracking-wider text-lg">
-                YOU'RE THE FIRST TO FINISH!
-              </p>
-            )}
           </div>
         </main>
       )
