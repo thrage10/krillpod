@@ -106,17 +106,17 @@ function HomeScreen() {
         <button
           onClick={() => { posthog.capture('user_switched'); clearLocalUser(); router.replace('/') }}
           style={{
-            background: 'none',
+            background: '#101d33',
             border: 'none',
             fontFamily: 'var(--font-vt323), monospace',
-            fontSize: '16px',
-            letterSpacing: '0.06em',
-            color: '#7d93b8',
+            fontSize: '15px',
+            letterSpacing: '0.08em',
+            color: '#e8f1ff',
             cursor: 'pointer',
-            padding: 0,
+            padding: '6px 14px 5px',
             textTransform: 'uppercase',
+            boxShadow: '0 0 0 2px #050a14, 0 0 0 4px #b06aff, 0 3px 0 4px #1a0a30, 0 0 14px #b06aff4d',
           }}
-          className="hover:text-[#4de3ff] transition-colors"
         >
           SWITCH USER
         </button>
@@ -125,8 +125,8 @@ function HomeScreen() {
       <TodaysDive {...dive} onOpen={() => router.push(`/dive/${getGameDate()}`)} />
 
       {groups.length > 0 ? (
-        <div style={{ border: '2px solid #1b3050', padding: '14px', marginBottom: '24px' }}>
-          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
+        <div style={{ border: '2px solid #4dff88', boxShadow: '0 0 20px #4dff8820', padding: '14px', marginBottom: '24px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4dff88', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
           <div className="flex flex-col gap-3">
             {groups.map((g) => (
               <button
@@ -134,16 +134,16 @@ function HomeScreen() {
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
                 style={{
-                  background: '#101d33',
-                  boxShadow: '0 0 0 1px #1b3050',
+                  background: 'transparent',
+                  boxShadow: '0 0 0 2px #050a14, 0 0 0 3px #4dff88, 0 0 16px #4dff8833',
                   fontFamily: 'var(--font-vt323), monospace',
                   border: 'none',
                   cursor: 'pointer',
                   width: '100%',
-                  color: '#e8f1ff',
+                  color: '#4dff88',
                 }}
               >
-                <span className="tracking-wider text-2xl uppercase">{g.name}</span>
+                <span className="tracking-wider text-2xl uppercase" style={{ textShadow: '0 0 8px #4dff8899' }}>{g.name}</span>
               </button>
             ))}
           </div>
