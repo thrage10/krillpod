@@ -139,8 +139,8 @@ function HomeScreen() {
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
                 style={diveFinished ? {
-                  background: '#a0152e',
-                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #5c0c1a, 0 0 20px #ff444466',
+                  background: '#d81e3f',
+                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7a1024, 0 0 20px #ff444466',
                   fontFamily: 'var(--font-vt323), monospace',
                   border: 'none',
                   cursor: 'pointer',
@@ -186,7 +186,7 @@ function HomeScreen() {
               onClick={handleJoin}
               disabled={!groupName.trim() || joining}
               style={{
-                background: '#4de3ff',
+                background: !groupName.trim() || joining ? '#2b5f6e' : '#4de3ff',
                 color: '#ffffff',
                 fontFamily: 'var(--font-vt323), monospace',
                 fontSize: '20px',
@@ -197,7 +197,6 @@ function HomeScreen() {
                 padding: '8px 18px',
                 boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #0d4d66, 0 0 12px #4de3ff60',
                 flexShrink: 0,
-                opacity: !groupName.trim() || joining ? 0.4 : 1,
                 whiteSpace: 'nowrap',
               }}
             >
