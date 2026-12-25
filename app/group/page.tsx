@@ -88,6 +88,9 @@ function HomeScreen() {
     )
   }
 
+  // Today's dive done? Drives the dive card and the MY GROUPS colour (green → red).
+  const diveFinished = dive.prompts > 0 && dive.answered >= dive.prompts
+
   return (
     <main className="min-h-screen p-6 max-w-md mx-auto">
       {/* Branding header */}
@@ -123,20 +126,20 @@ function HomeScreen() {
       </div>
 
       {/* Hide the dive card once today's dive is finished — no recap needed here */}
-      {!(dive.prompts > 0 && dive.answered >= dive.prompts) && (
+      {!diveFinished && (
         <TodaysDive {...dive} onOpen={() => router.push(`/dive/${getGameDate()}`)} />
       )}
 
       {groups.length > 0 ? (
-        <div style={{ border: '2px solid #ff4444', boxShadow: '0 0 20px #ff444420', padding: '14px', marginBottom: '24px' }}>
-          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#ff4444', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
+        <div style={{ border: `2px solid ${diveFinished ? '#ff4444' : '#4dff88'}`, boxShadow: `0 0 20px ${diveFinished ? '#ff444420' : '#4dff8820'}`, padding: '14px', marginBottom: '24px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: diveFinished ? '#ff4444' : '#4dff88', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
           <div className="flex flex-col gap-3">
             {groups.map((g) => (
               <button
                 key={g.id}
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
-                style={{
+                style={diveFinished ? {
                   background: '#ff5d8f',
                   boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
                   fontFamily: 'var(--font-vt323), monospace',
@@ -144,6 +147,14 @@ function HomeScreen() {
                   cursor: 'pointer',
                   width: '100%',
                   color: '#050a14',
+                } : {
+                  background: '#0f6b38',
+                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #063d20, 0 0 20px #4dff8866',
+                  fontFamily: 'var(--font-vt323), monospace',
+                  border: 'none',
+                  cursor: 'pointer',
+                  width: '100%',
+                  color: '#e8f1ff',
                 }}
               >
                 <span className="tracking-wider text-2xl uppercase font-bold">{g.name}</span>
