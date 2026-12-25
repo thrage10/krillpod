@@ -36,7 +36,7 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
         {player && (
           <ScoreCurve
             score={player.total}
-            label={isMine ? 'YOU' : player.nickname.slice(0, 10).toUpperCase()}
+            label={isMine ? 'YOU' : player.nickname.toUpperCase()}
             pod={day.players.filter(p => p !== player).map(p => ({ ...p, isMe: p.userId === myUserId }))}
             podAverage={average}
             date={day.date}

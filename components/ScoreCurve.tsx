@@ -25,7 +25,6 @@ function smooth(dist: number[]): number[] {
 }
 
 const LABEL_H = 10
-const clip = (name: string) => (name.length > 10 ? `${name.slice(0, 9)}…` : name)
 
 export type PodScore = { userId: string; nickname: string; total: number; isMe: boolean }
 
@@ -95,7 +94,7 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
   }
   const markers = [...pod].sort((a, b) => a.total - b.total).map(p => ({
     ...p,
-    ...place(p.isMe ? 'YOU' : clip(p.nickname).toUpperCase(), xOf(p.total)),
+    ...place(p.isMe ? 'YOU' : p.nickname.toUpperCase(), xOf(p.total)),
   }))
   // Placed last, so it sits above any names near it.
   const average = podAverage === null ? null : place('POD AVG', xOf(podAverage))
