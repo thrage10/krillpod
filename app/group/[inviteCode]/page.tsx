@@ -162,7 +162,7 @@ function GroupScreen() {
           selectedId={selectedId}
           table={
             <ScoreTable
-              title={isToday ? "TODAY'S GAME" : 'SCORES'}
+              title={isToday ? "TODAY'S GAME" : 'GROUP DIVES'}
               day={day}
               members={members}
               myUserId={user?.id}

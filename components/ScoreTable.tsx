@@ -27,10 +27,9 @@ export default function ScoreTable({ title, day, members, myUserId, selectedId, 
   const MERGED_W = 104
 
   return (
-    <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
-      <div className="px-4 pt-4 pb-3">
-        <p className="kp-foam uppercase tracking-wider text-xl">{title}</p>
-      </div>
+    <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto">
+      <p className="kp-drift uppercase tracking-widest text-base mb-3">{title}</p>
+      <div style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
       <div className="kp-today-scroll">
         <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
           <thead>
@@ -112,6 +111,7 @@ export default function ScoreTable({ title, day, members, myUserId, selectedId, 
             })}
           </tbody>
         </table>
+      </div>
       </div>
     </div>
   )

@@ -2,13 +2,14 @@ import TierBadge from '@/components/TierBadge'
 import { TIER_COLORS, TIER_POINTS } from '@/lib/types'
 
 // How deep each prompt's answer went.
-export default function DepthChart({ scores, title }: { scores: (number | null)[]; title: string }) {
+export default function DepthChart({ scores }: { scores: (number | null)[] }) {
   const MAX_D = 1000
   const H = 170
   const DEPTH_MARKS = [0, 250, 500, 750, 1000]
   return (
-    <div style={{ padding: '16px 14px 12px', background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '24px' }}>
-      <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>{title}</div>
+    <div style={{ marginBottom: '24px' }}>
+      <p className="kp-drift uppercase tracking-widest text-base mb-3">DEPTH CHART</p>
+      <div style={{ padding: '16px 14px 12px', background: '#101d33', boxShadow: '0 0 0 1px #1b3050' }}>
       <div style={{ display: 'flex' }}>
         {/* Y-axis labels */}
         <div style={{ width: '38px', flexShrink: 0, position: 'relative', height: H + 22 }}>
@@ -59,6 +60,7 @@ export default function DepthChart({ scores, title }: { scores: (number | null)[
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   )
