@@ -40,9 +40,3 @@ export async function bestGroupCode(supabase: Supabase, userId: string): Promise
     played(b) - played(a) || b.group_members.length - a.group_members.length || a.name.localeCompare(b.name)
   )[0].invite_code
 }
-
-// Where to land someone: their best group, or home if they aren't in one.
-export async function landingPath(supabase: Supabase, userId: string): Promise<string> {
-  const code = await bestGroupCode(supabase, userId).catch(() => null)
-  return code ? `/group/${code}` : '/group'
-}

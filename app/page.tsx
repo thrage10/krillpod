@@ -3,16 +3,14 @@
 /**
  * Landing page — the app's front door.
  * Route: /
- * Asks for a nickname, creates/loads the local user, then sends them to
- * the group they'll most want to see (or home, if they aren't in one).
+ * Asks for a nickname, creates/loads the local user, then sends them to their
+ * home page (the groups list).
  */
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import posthog from 'posthog-js'
 import { syncLocalUser, createUser } from '@/lib/identity'
-import { landingPath } from '@/lib/pod'
-import { createClient } from '@/lib/supabase/client'
 import KrillLogo from '@/components/KrillLogo'
 
 export default function LandingPage() {
@@ -22,8 +20,8 @@ export default function LandingPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    syncLocalUser().then(async (user) => {
-      if (user) router.replace(await landingPath(createClient(), user.id))
+    syncLocalUser().then((user) => {
+      if (user) router.replace('/group')
     })
   }, [])
 
@@ -37,7 +35,7 @@ export default function LandingPage() {
       const result = await createUser(nickname.trim())
       setIsReturning(result.isReturning)
       posthog.capture(result.isReturning ? 'user_logged_in' : 'user_signed_up')
-      router.replace(await landingPath(createClient(), result.id))
+      router.replace('/group')
     } catch (e: any) {
       setError(e?.message ?? 'something went wrong, try again')
     } finally {
