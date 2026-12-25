@@ -103,7 +103,7 @@ function HomeScreen() {
       </div>
 
       <div className="flex items-center justify-between mb-4">
-        <p className="kp-drift uppercase tracking-widest text-base">
+        <p className="uppercase tracking-widest text-base" style={{ color: '#ffffff' }}>
           HEY, {user?.nickname?.toUpperCase()}
         </p>
         <button
