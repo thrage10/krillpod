@@ -188,7 +188,7 @@ function HomeScreen() {
               disabled={!groupName.trim() || joining}
               style={{
                 background: '#4de3ff',
-                color: '#050a14',
+                color: '#ffffff',
                 fontFamily: 'var(--font-vt323), monospace',
                 fontSize: '20px',
                 letterSpacing: '0.08em',
