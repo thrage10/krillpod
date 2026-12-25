@@ -25,7 +25,7 @@ type TodayPlayer = {
   rounds: { promptText: string; answer: string | null; score: number | null }[]
 }
 
-const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
+const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 85: '#b06aff', 100: '#ff5d8f' }
 
 // The group's game recap table: rows = players (sorted by total desc) then the
 // group's non-players, columns = each prompt with the player's answer + tier.
@@ -273,7 +273,7 @@ function GroupDetailScreen() {
       if (allRevealedRoomIds.length > 0) {
         const { data: lifetimeSubs } = await supabase
           .from('submissions')
-          .select('user_id, score, room_id')
+          .select('user_id, score, room_id, round')
           .in('user_id', memberUserIds)
           .in('room_id', allRevealedRoomIds)
 
@@ -283,10 +283,18 @@ function GroupDetailScreen() {
         }
 
         const userDateTotals: Record<string, Record<string, number>> = {}
+        // Count each round once per user per date. A member who dived in more than
+        // one group's room on a day has rows in several rooms; summing them all
+        // inflated daily totals (and averages) past the 7-round ceiling.
+        const seenRounds: Record<string, Set<number>> = {}
         for (const s of (lifetimeSubs ?? []) as any[]) {
           const uid = s.user_id
           const date = roomDateMap[s.room_id]
           if (!date) continue
+          const key = `${uid}|${date}`
+          if (!seenRounds[key]) seenRounds[key] = new Set()
+          if (seenRounds[key].has(s.round)) continue
+          seenRounds[key].add(s.round)
           if (!userDateTotals[uid]) userDateTotals[uid] = {}
           userDateTotals[uid][date] = (userDateTotals[uid][date] ?? 0) + (TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0))
         }
@@ -365,14 +373,20 @@ function GroupDetailScreen() {
     for (const s of subsArr) {
       const uid = s.user_id
       if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
-      byUser[uid].total += s.score ?? 0
-      // Keep first submission per round in case of duplicates
+      // Keep first submission per round. A user who dived in more than one group's
+      // room has rows in multiple rooms for this date; we must never count a round
+      // twice (that produced impossible totals like 770 from 2×7 rounds).
       if (!byUser[uid].subsByRound[s.round]) {
         byUser[uid].subsByRound[s.round] = {
           answer: s.matched_answer ?? s.raw_answer ?? null,
           score: s.score ?? null,
         }
       }
+    }
+    // Daily total = one score per round, so it can never exceed the 7-round ceiling
+    // even when a member dived in two groups' rooms the same day.
+    for (const u of Object.values(byUser)) {
+      u.total = Object.values(u.subsByRound).reduce((t, r) => t + (r.score ?? 0), 0)
     }
 
     setTodayPlayers(
@@ -464,14 +478,20 @@ function GroupDetailScreen() {
     for (const s of subsArr) {
       const uid = s.user_id
       if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
-      byUser[uid].total += s.score ?? 0
-      // Keep first submission per round in case of duplicates
+      // Keep first submission per round. A user who dived in more than one group's
+      // room has rows in multiple rooms for this date; we must never count a round
+      // twice (that produced impossible totals like 770 from 2×7 rounds).
       if (!byUser[uid].subsByRound[s.round]) {
         byUser[uid].subsByRound[s.round] = {
           answer: s.matched_answer ?? s.raw_answer ?? null,
           score: s.score ?? null,
         }
       }
+    }
+    // Daily total = one score per round, so it can never exceed the 7-round ceiling
+    // even when a member dived in two groups' rooms the same day.
+    for (const u of Object.values(byUser)) {
+      u.total = Object.values(u.subsByRound).reduce((t, r) => t + (r.score ?? 0), 0)
     }
 
     setPastPlayers(

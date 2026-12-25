@@ -8,8 +8,8 @@ import type { Answer } from '@/lib/types'
 const SITE = 'https://krillion.io'
 const ACTION_NAME = 'renderDailyAnswerRound'
 
-// Krillion tier -> the points Krillpod uses (Krillion itself gives deepcut 85).
-const TIER_SCORE: Record<string, number> = { plankton: 10, schooler: 30, rare: 60, deepcut: 80, krillion: 100 }
+// Krillion tier -> points, matching TIER_POINTS.
+const TIER_SCORE: Record<string, number> = { plankton: 10, schooler: 30, rare: 60, deepcut: 85, krillion: 100 }
 
 // We only keep a few answers per tier: the recap shows a couple of examples each,
 // with spares for when the pod already said one. The full list can be 10,000+.

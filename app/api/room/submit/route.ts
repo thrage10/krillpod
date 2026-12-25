@@ -9,7 +9,9 @@ import { getGameDate } from '@/lib/game-date'
 
 const KRILLION_SUBMIT = 'https://krillion.io/api/submit'
 
-const TIER_SCORES = [10, 30, 60, 80, 100]
+// Awarded points per tier. Deep Cut is 85 (Krillion's raw score for it is ~80);
+// snapping to these values maps that raw ~80 straight to 85.
+const TIER_SCORES = [10, 30, 60, 85, 100]
 function snapTierScore(raw: number): number {
   return TIER_SCORES.reduce((a, b) => Math.abs(b - raw) < Math.abs(a - raw) ? b : a)
 }

@@ -4,7 +4,7 @@ const TIER_COLORS: Record<number, string> = {
   10: '#4a7c59',
   30: '#4de3ff',
   60: '#ff4444',
-  80: '#b06aff',
+  85: '#b06aff',
   100: '#ff5d8f',
 }
 
@@ -30,7 +30,7 @@ const ICON_PALETTES: Partial<Record<number, Record<string, string>>> = {
     o: '#ff8800',
   },
   // Deep Cut — anglerfish: dark-purple teeth, lavender highlights, dark eye, yellow lure, teal glow
-  80: {
+  85: {
     D: '#3a1060',
     L: '#e0bbff',
     e: '#0d0d20',
@@ -156,7 +156,7 @@ const ICONS: Record<number, string[]> = {
     '............########............',
   ],
   // Deep Cut — purple anglerfish: glowing lure on a stalk, round body, big eye, toothy grin, fins
-  80: [
+  85: [
     '...........G....................',
     '..........GYG...................',
     '.........GYYYG..................',
@@ -232,7 +232,7 @@ const ICON_DISPLAY_SCALE: Partial<Record<number, number>> = {
   10: 0.5,
   30: 0.5,
   60: 0.5,
-  80: 0.5,
+  85: 0.5,
   100: 0.5,
 }
 
