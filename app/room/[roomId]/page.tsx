@@ -101,13 +101,13 @@ type PostgameRound = { round: number; promptId: string; userAnswer: string | nul
 type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
 type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
 
-const TIER_ORDER = [10, 30, 60, 80, 100] as const
+const TIER_ORDER = [10, 30, 60, 85, 100] as const
 
 const TIER_COLORS: Record<number, string> = {
   10: '#4a7c59',
   30: '#4de3ff',
   60: '#ff4444',
-  80: '#b06aff',
+  85: '#b06aff', // Deep Cut
   100: '#ff5d8f',
 }
 
@@ -115,12 +115,12 @@ const TIER_FLAVOR: Record<number, string> = {
   10: 'Very common. Lots of players named this.',
   30: 'A solid answer. Well done.',
   60: 'Genuinely uncommon. Nice pull.',
-  80: 'Deep water. Few go this far.',
+  85: 'Deep water. Few go this far.',
   100: 'The abyss. Almost no one survives here.',
 }
 
 function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; userScores: (number | null)[] }) {
-  const counts: Record<number, number> = { 10: 0, 30: 0, 60: 0, 80: 0, 100: 0 }
+  const counts: Record<number, number> = { 10: 0, 30: 0, 60: 0, 85: 0, 100: 0 }
   allAnswers.flat().forEach(a => { counts[a.score] = (counts[a.score] ?? 0) + 1 })
   const total = Object.values(counts).reduce((s, c) => s + c, 0)
   if (total === 0) return null
@@ -128,7 +128,7 @@ function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; user
   const BAR_W = 36, GAP = 10, H = 72, LABEL_H = 22
   const W = TIER_ORDER.length * BAR_W + (TIER_ORDER.length - 1) * GAP
   const userTiers = new Set(userScores.filter(Boolean).map(s => TIER_POINTS[s!] ?? s!))
-  const SHORT: Record<number, string> = { 10: 'PLNK', 30: 'SCHL', 60: 'RARE', 80: 'DEEP', 100: 'KRIL' }
+  const SHORT: Record<number, string> = { 10: 'PLNK', 30: 'SCHL', 60: 'RARE', 85: 'DEEP', 100: 'KRIL' }
   return (
     <svg width={W} height={H + LABEL_H} style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
       {TIER_ORDER.map((tier, i) => {

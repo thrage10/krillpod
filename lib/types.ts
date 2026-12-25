@@ -57,13 +57,14 @@ export type MatchResult =
   | { matched: true; answer: Answer; exact: boolean }
   | { matched: false }
 
-// DB stores tier as 1-5; display as points (10/30/60/80/100)
+// Display points per tier: 10/30/60/85/100. Deep Cut is worth 85.
+// (Legacy 1-5 tier ids map to the same points; the DB was backfilled 80 -> 85.)
 export const TIER_POINTS: Record<number, number> = {
-  1: 10, 2: 30, 3: 60, 4: 80, 5: 100,
-  10: 10, 30: 30, 60: 60, 80: 80, 100: 100,
+  1: 10, 2: 30, 3: 60, 4: 85, 5: 100,
+  10: 10, 30: 30, 60: 60, 85: 85, 100: 100,
 }
 
 export const TIER_LABELS: Record<number, string> = {
   1: 'Plankton', 2: 'Schooler', 3: 'Rare', 4: 'Deep Cut', 5: 'Krillion',
-  10: 'Plankton', 30: 'Schooler', 60: 'Rare', 80: 'Deep Cut', 100: 'Krillion',
+  10: 'Plankton', 30: 'Schooler', 60: 'Rare', 85: 'Deep Cut', 100: 'Krillion',
 }
