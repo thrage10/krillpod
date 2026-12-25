@@ -44,6 +44,14 @@ export const TIER_LABELS: Record<number, string> = {
   10: 'Plankton', 30: 'Schooler', 60: 'Rare', 85: 'Deep Cut', 100: 'Krillion',
 }
 
+export const TIER_COLORS: Record<number, string> = {
+  10: '#4a7c59',
+  30: '#4de3ff',
+  60: '#ff4444',
+  85: '#b06aff',
+  100: '#ff5d8f',
+}
+
 export const MAX_DAY_SCORE = 700 // 7 rounds x 100
 
 // How many players scored in each equal slice of 0..MAX_DAY_SCORE.

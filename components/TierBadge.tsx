@@ -1,12 +1,4 @@
-import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
-
-const TIER_COLORS: Record<number, string> = {
-  10: '#4a7c59',
-  30: '#4de3ff',
-  60: '#ff4444',
-  85: '#b06aff',
-  100: '#ff5d8f',
-}
+import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 
 // Per-icon color palettes. '#' always uses tier color; other chars use these; '.' = transparent.
 const ICON_PALETTES: Partial<Record<number, Record<string, string>>> = {

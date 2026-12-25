@@ -1,26 +1,23 @@
 'use client'
 
 /**
- * Dive screen — one player's Krillion game for one day.
- * Route: /dive/[date]          your dive: play today's, or recap a finished one
- *        ?player=<userId>      read-only recap of someone else's dive
- *        ?group=<inviteCode>   the group page to go back to (otherwise home)
- * Runs the rounds, countdown timer, live scoring, and the post-game
- * "dive complete" recap screen.
+ * Dive screen — playing one day's Krillion.
+ * Route: /dive/[date]
+ * Runs the rounds, countdown timer and live scoring. When the dive is over it hands
+ * off to the player's group, or shows the recap here if they aren't in one.
  */
 
 import { Suspense } from 'react'
 import { useEffect, useState, useRef, useCallback } from 'react'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
-import type { Answer } from '@/lib/types'
-import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
-import { fetchPodIds } from '@/lib/pod'
-import { podAwards, type PodAnswer } from '@/lib/awards'
-import PodAwards from '@/components/PodAwards'
-import ScoreCurve from '@/components/ScoreCurve'
+import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
+import { bestGroupCode, fetchPodIds } from '@/lib/pod'
+import { fetchDay, type Day } from '@/lib/day'
+import BackChevron from '@/components/BackChevron'
+import DayRecap from '@/components/DayRecap'
 import TierBadge from '@/components/TierBadge'
 
 const ROUND_SECONDS = 28
@@ -56,34 +53,8 @@ async function fetchDiveSubs(supabase: ReturnType<typeof createClient>, date: st
   return data
 }
 
-function toPostgameRounds(promptIds: string[], subs: DiveSub[]): PostgameRound[] {
-  return promptIds.map((promptId, idx) => {
-    const sub = subs.find(s => s.round === idx + 1)
-    return {
-      round: idx + 1,
-      promptId,
-      userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
-      userScore: sub?.score ?? null,
-      expanded: false,
-    }
-  })
-}
-
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
-type CompletedPlayer = { userId: string; nickname: string; total: number }
-type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
-type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
 type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
-
-const TIER_ORDER = [10, 30, 60, 85, 100] as const
-
-const TIER_COLORS: Record<number, string> = {
-  10: '#4a7c59',
-  30: '#4de3ff',
-  60: '#ff4444',
-  85: '#b06aff', // Deep Cut
-  100: '#ff5d8f',
-}
 
 const TIER_FLAVOR: Record<number, string> = {
   10: 'Very common. Lots of players named this.',
@@ -93,40 +64,6 @@ const TIER_FLAVOR: Record<number, string> = {
   100: 'The abyss. Almost no one survives here.',
 }
 
-function TierBarChart({ allAnswers, userScores }: { allAnswers: Answer[][]; userScores: (number | null)[] }) {
-  const counts: Record<number, number> = { 10: 0, 30: 0, 60: 0, 85: 0, 100: 0 }
-  allAnswers.flat().forEach(a => { counts[a.score] = (counts[a.score] ?? 0) + 1 })
-  const total = Object.values(counts).reduce((s, c) => s + c, 0)
-  if (total === 0) return null
-  const max = Math.max(...Object.values(counts))
-  const BAR_W = 36, GAP = 10, H = 72, LABEL_H = 22
-  const W = TIER_ORDER.length * BAR_W + (TIER_ORDER.length - 1) * GAP
-  const userTiers = new Set(userScores.filter(Boolean).map(s => TIER_POINTS[s!] ?? s!))
-  const SHORT: Record<number, string> = { 10: 'PLNK', 30: 'SCHL', 60: 'RARE', 85: 'DEEP', 100: 'KRIL' }
-  return (
-    <svg width={W} height={H + LABEL_H} style={{ display: 'block', margin: '0 auto', overflow: 'visible' }}>
-      {TIER_ORDER.map((tier, i) => {
-        const h = max > 0 ? Math.max(3, Math.round((counts[tier] / max) * H)) : 3
-        const x = i * (BAR_W + GAP)
-        const isUser = userTiers.has(tier)
-        return (
-          <g key={tier}>
-            <rect x={x} y={H - h} width={BAR_W} height={h}
-              fill={isUser ? '#4de3ff' : '#1b3050'}
-              style={{ filter: isUser ? 'drop-shadow(0 0 6px #4de3ff)' : 'none' }}
-            />
-            <text x={x + BAR_W / 2} y={H + LABEL_H - 4} textAnchor="middle"
-              fill={isUser ? '#4de3ff' : '#7d93b8'}
-              style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', letterSpacing: '0.04em' }}
-            >
-              {SHORT[tier]}
-            </text>
-          </g>
-        )
-      })}
-    </svg>
-  )
-}
 
 function SonarTimer({ secondsLeft, total }: { secondsLeft: number; total: number }) {
   const r = 19
@@ -341,175 +278,12 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, onComplete }:
   )
 }
 
-function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound[]; title?: string }) {
-  const MAX_D = 1000
-  const H = 170
-  const DEPTH_MARKS = [0, 250, 500, 750, 1000]
-  return (
-    <div style={{ padding: '16px 14px 12px', background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '24px' }}>
-      <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>{title}</div>
-      <div style={{ display: 'flex' }}>
-        {/* Y-axis labels */}
-        <div style={{ width: '38px', flexShrink: 0, position: 'relative', height: H + 22 }}>
-          {DEPTH_MARKS.map(d => (
-            <div key={d} style={{ position: 'absolute', top: (d / MAX_D) * H - 5, right: 3, fontFamily: 'monospace', fontSize: '9px', color: '#7d93b870', textAlign: 'right', lineHeight: 1, whiteSpace: 'nowrap' }}>
-              {d === 0 ? '0m' : `-${d}m`}
-            </div>
-          ))}
-        </div>
-        {/* Chart area */}
-        <div style={{ flex: 1, position: 'relative' }}>
-          {/* Ocean background */}
-          <div style={{ position: 'absolute', inset: `0 0 22px 0`, background: 'linear-gradient(to bottom, #0a1a30 0%, #050a14 100%)', opacity: 0.6 }} />
-          {/* Horizontal depth lines */}
-          {DEPTH_MARKS.map(d => (
-            <div key={d} style={{ position: 'absolute', top: (d / MAX_D) * H, left: 0, right: 0, height: '1px', background: d === 0 ? '#4de3ff30' : 'none', borderTop: d > 0 ? '1px dashed #4de3ff14' : 'none', zIndex: 1 }} />
-          ))}
-          {/* Columns */}
-          <div style={{ display: 'flex', height: H, position: 'relative', zIndex: 2 }}>
-            {rounds.map(item => {
-              const pts = item.userScore != null ? (TIER_POINTS[item.userScore] ?? 0) : 0
-              const depthM = pts * 10
-              const cy = (depthM / MAX_D) * H
-              const tc = TIER_COLORS[pts] ?? '#1b3050'
-              return (
-                <div key={item.round} style={{ flex: 1, position: 'relative' }}>
-                  {pts > 0 ? (
-                    <>
-                      <div style={{ position: 'absolute', left: '50%', top: 0, width: '1px', height: Math.max(2, cy - 10), background: tc, opacity: 0.5, transform: 'translateX(-50%)' }} />
-                      <div style={{ position: 'absolute', left: '50%', top: cy, transform: 'translate(-50%, -50%)' }}>
-                        <TierBadge score={pts} size={0.75} iconOnly />
-                      </div>
-                    </>
-                  ) : (
-                    // Score 0: never left the surface — show the skull at the top.
-                    <div style={{ position: 'absolute', left: '50%', top: 0, transform: 'translate(-50%, -50%)' }}>
-                      <TierBadge score={0} size={0.75} iconOnly />
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-          {/* Round numbers */}
-          <div style={{ display: 'flex', paddingTop: '6px', position: 'relative', zIndex: 2 }}>
-            {rounds.map(item => (
-              <div key={item.round} style={{ flex: 1, textAlign: 'center', fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8' }}>{item.round}</div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
-// Answers shown per tier: the pod's first, then examples to fill up.
-const ANSWERS_PER_TIER = 8
-
-const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
-
-// Chip color says whose answer it is, never the tier (red for Rare read as an error).
-const CHIP_COLORS = {
-  mine: { background: '#4de3ff26', boxShadow: '0 0 0 1px #4de3ff', color: '#4de3ff' },
-  pod: { background: '#e8f1ff1f', boxShadow: '0 0 0 1px #e8f1ffa0', color: '#e8f1ff' },
-  other: { boxShadow: '0 0 0 1px #1b3050', color: '#7d93b8' },
-}
-
-// One prompt's answers by tier, shallow to deep: what the pod said (named under the
-// chip) plus example answers. Pod scores are the ones Krillion gave at
-// play time. Example tiers are Krillion's own, saved by the update-popularity cron;
-// older days only have a popularity guess that is often wrong, so those are skipped.
-function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
-  bank: AnswerBankState | undefined; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
-}) {
-  const examples = bank?.status === 'ready' ? bank.answers.filter(a => a.verified) : []
-  const said = new Set(podAnswers.map(a => a.answer?.toLowerCase()))
-  const misses = podAnswers.filter(a => !a.score)
-
-  const tiers = TIER_ORDER.map(tier => {
-    // Podmates who gave the same answer share a chip.
-    const pod = new Map<string, { name: string; players: PodAnswer[] }>()
-    for (const a of podAnswers) {
-      if (!a.answer || TIER_POINTS[a.score ?? 0] !== tier) continue
-      const key = a.answer.toLowerCase()
-      if (!pod.has(key)) pod.set(key, { name: a.answer, players: [] })
-      pod.get(key)!.players.push(a)
-    }
-    const inTier = examples.filter(a => a.score === tier)
-    return {
-      tier,
-      pod: [...pod.values()],
-      others: inTier.filter(a => !said.has(a.name.toLowerCase())).slice(0, Math.max(0, ANSWERS_PER_TIER - pod.size)),
-      quip: tier === 100 && inTier.length === 1 ? inTier[0].quip : undefined,
-    }
-  }).filter(t => t.pod.length + t.others.length > 0)
-
-  const chip = { display: 'inline-block', padding: '3px 8px', fontSize: '16px', lineHeight: 1.2, overflowWrap: 'anywhere' } as const
-
-  return (
-    <div>
-      <p style={{ ...noteStyle, marginBottom: '6px' }}>FROM THE DEEP</p>
-      {tiers.map(({ tier, pod, others, quip }) => {
-        return (
-          <div
-            key={tier}
-            style={{
-              display: 'flex', gap: '12px', padding: '10px', marginBottom: '4px',
-              background: '#0b1526',
-              fontFamily: 'var(--font-vt323), monospace', letterSpacing: '0.04em', textTransform: 'uppercase',
-            }}
-          >
-            <div style={{ width: '72px', flexShrink: 0, color: '#7d93b8', lineHeight: 1.1 }}>
-              <div style={{ fontSize: '18px' }}>+{tier}</div>
-              <div style={{ fontSize: '13px' }}>{TIER_LABELS[tier]}</div>
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 6px' }}>
-                {pod.map(({ name, players }) => {
-                  const mine = players.some(p => p.userId === myUserId)
-                  return (
-                  <div key={name} style={{ maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-                    <span style={{ ...chip, ...(mine ? CHIP_COLORS.mine : CHIP_COLORS.pod) }}>{name}</span>
-                    <div style={{ fontSize: '13px', lineHeight: 1.2, marginTop: '3px', overflowWrap: 'anywhere' }}>
-                      {players.map((p, i) => (
-                        <span key={p.userId} style={{ color: p.userId === myUserId ? '#4de3ff' : '#e8f1ff' }}>{i > 0 && ', '}{p.nickname}</span>
-                      ))}
-                    </div>
-                  </div>
-                  )
-                })}
-                {others.map(a => (
-                  <span key={a.name} style={{ ...chip, ...CHIP_COLORS.other }}>{a.name}</span>
-                ))}
-              </div>
-              {quip && <div style={{ fontSize: '14px', lineHeight: 1.2, color: '#7d93b8', textTransform: 'none', marginTop: '6px' }}>{quip}</div>}
-            </div>
-          </div>
-        )
-      })}
-      {misses.length > 0 && (
-        <p style={{ ...noteStyle, fontSize: '14px', marginTop: '8px', overflowWrap: 'anywhere' }}>
-          NO SCORE: {misses.map(a => a.answer ? `${a.nickname} (${a.answer})` : a.nickname).join(', ')}
-        </p>
-      )}
-      {bank?.status === 'loading' && <p style={{ ...noteStyle, marginTop: '8px' }}>LOADING ANSWERS...</p>}
-      {bank?.status === 'error' && (
-        <button className="kp-btn-cyan" onClick={onRetry} style={{ marginTop: '12px' }}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
-      )}
-    </div>
-  )
-}
 
 function DiveScreen() {
   const { date } = useParams<{ date: string }>()
   const router = useRouter()
   const user = getLocalUser()
-  const searchParams = useSearchParams()
-  const viewUserId = searchParams.get('player')
-  const groupCode = searchParams.get('group')
-  const backTo = groupCode ? `/group/${groupCode}` : '/group'
-  const isViewingOther = !!viewUserId && viewUserId !== user?.id
-
   // The day's prompts in round order; null until loaded.
   const [promptIds, setPromptIds] = useState<string[] | null>(null)
   const [promptTexts, setPromptTexts] = useState<Record<string, string>>({})
@@ -519,9 +293,8 @@ function DiveScreen() {
   const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS)
   const [localRound, setLocalRound] = useState(1)
   const [myTotalScore, setMyTotalScore] = useState(0)
-  const [completedLeaderboard, setCompletedLeaderboard] = useState<CompletedPlayer[]>([])
-  const [podAnswers, setPodAnswers] = useState<Record<number, PodAnswer[]>>({})
   const [isGameComplete, setIsGameComplete] = useState(false)
+  const [soloDay, setSoloDay] = useState<Day | null>(null)
   const [expired, setExpired] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
@@ -529,10 +302,6 @@ function DiveScreen() {
   const [fuzzyPending, setFuzzyPending] = useState<{ matchedAnswer: string; score: number | null; data: any } | null>(null)
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [justEnteredRound, setJustEnteredRound] = useState(false)
-  const [postgameData, setPostgameData] = useState<PostgameRound[]>([])
-  const [postgameError, setPostgameError] = useState(false)
-  const [viewNickname, setViewNickname] = useState<string | null>(null)
-  const [answerBanks, setAnswerBanks] = useState<Record<string, AnswerBankState>>({})
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'done'>('idle')
   const [descentFromDepth, setDescentFromDepth] = useState(0)
   const [memberDepths, setMemberDepths] = useState<MemberDepthMarker[]>([])
@@ -544,52 +313,8 @@ function DiveScreen() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const isGameCompleteRef = useRef(false)
-  const postgameRequestedRef = useRef(false)
-  const requestedBanksRef = useRef(new Set<string>())
   const totalRoundsRef = useRef(7)
   const podIdsRef = useRef<string[]>([])
-
-  const loadCompletedPlayers = useCallback(async () => {
-    const { data } = await createClient()
-      .from('submissions')
-      .select('user_id, round, raw_answer, matched_answer, score, time_ms, users(nickname)')
-      .eq('prompt_date', date)
-      .in('user_id', podIdsRef.current)
-
-    if (!data) return
-
-    const userMap: Record<string, { nickname: string; total: number; rounds: Map<number, Pick<PodAnswer, 'answer' | 'score' | 'timeMs'>> }> = {}
-    ;(data as any[]).forEach((s: any) => {
-      const uid = s.user_id
-      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Map() }
-      userMap[uid].rounds.set(s.round, { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null, timeMs: s.time_ms ?? null })
-      if (s.score != null) userMap[uid].total += s.score
-    })
-
-    // Anyone with an answer has dived, even if they haven't finished.
-    const completed = Object.entries(userMap)
-      .sort(([, a], [, b]) => b.total - a.total)
-      .map(([userId, { nickname, total: pts }]) => ({ userId, nickname, total: pts }))
-
-    setCompletedLeaderboard(completed)
-
-    // The same dives by round, for each prompt's FROM THE DEEP. A diver with no row
-    // for a round still gets an entry (no answer).
-    const byRound: Record<number, PodAnswer[]> = {}
-    for (let round = 1; round <= totalRoundsRef.current; round++) {
-      byRound[round] = Object.entries(userMap)
-        .map(([userId, u]) => ({
-          userId,
-          nickname: u.nickname,
-          answer: u.rounds.get(round)?.answer ?? null,
-          score: u.rounds.get(round)?.score ?? null,
-          timeMs: u.rounds.get(round)?.timeMs ?? null,
-          recorded: u.rounds.has(round),
-        }))
-        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    }
-    setPodAnswers(byRound)
-  }, [date])
 
   const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
     const supabase = createClient()
@@ -638,36 +363,6 @@ function DiveScreen() {
     }
   }, [date, user?.id])
 
-  // The dive chart and per-round breakdown need only the player's own scores.
-  // Example answers load separately, when a prompt is opened (loadAnswerBank).
-  const loadPostgame = useCallback(async () => {
-    const targetUserId = viewUserId ?? user?.id
-    if (!promptIds || !targetUserId) return
-    setPostgameError(false)
-    try {
-      const subs = await fetchDiveSubs(createClient(), date, targetUserId)
-      setMyTotalScore(subs.reduce((sum, s) => sum + (s.score ?? 0), 0))
-      setPostgameData(toPostgameRounds(promptIds, subs))
-    } catch { setPostgameError(true) }
-  }, [date, promptIds, user?.id, viewUserId])
-
-  // Fetch one prompt's answer bank the first time its row is expanded.
-  const loadAnswerBank = useCallback(async (promptId: string) => {
-    if (requestedBanksRef.current.has(promptId)) return
-    requestedBanksRef.current.add(promptId)
-    setAnswerBanks(prev => ({ ...prev, [promptId]: { status: 'loading' } }))
-    const { data, error } = await createClient()
-      .from('prompts')
-      .select('answers')
-      .eq('id', promptId)
-      .single()
-    if (error) requestedBanksRef.current.delete(promptId) // allow a retry
-    setAnswerBanks(prev => ({
-      ...prev,
-      [promptId]: error ? { status: 'error' } : { status: 'ready', answers: (data.answers ?? []) as Answer[] },
-    }))
-  }, [])
-
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
 
@@ -706,17 +401,17 @@ function DiveScreen() {
   }, [expired, date, user])
 
   // While mid-dive, watch for the game day rolling over (05:00 UTC). When the
-  // dive's date is no longer the current game date, expire it. View mode and
-  // already-complete dives (which includes any past day) are exempt.
+  // dive's date is no longer the current game date, expire it. Finished
+  // dives are exempt.
   useEffect(() => {
-    if (!promptIds || expired || isViewingOther) return
+    if (!promptIds || expired) return
     const check = () => {
       if (!isGameCompleteRef.current && date !== getGameDate()) expireDive()
     }
     check()
     const id = setInterval(check, 20000)
     return () => clearInterval(id)
-  }, [date, promptIds, expired, isViewingOther, expireDive])
+  }, [date, promptIds, expired, expireDive])
 
   const autoSubmit = useCallback(async () => {
     // The timer expired: this is the round's FINAL submission. We send final:true
@@ -765,7 +460,7 @@ function DiveScreen() {
     }
   }, [date, user, loadRoundLeaderboard, myTotalScore, expireDive])
 
-  // Move to the recap once the last round is scored and its descent has played
+  // The dive is over once the last round is scored and its descent has played
   useEffect(() => {
     if (!roundResult) return
     if (localRound < totalRoundsRef.current) return
@@ -775,14 +470,28 @@ function DiveScreen() {
     setIsGameComplete(true)
   }, [roundResult, localRound, descentPhase])
 
-  // Load postgame data once, whether the player just finished or came back to a finished dive
+  // A finished dive is shown in the context of the player's group.
   useEffect(() => {
-    if (isGameComplete && promptIds && !postgameRequestedRef.current) {
-      postgameRequestedRef.current = true
-      loadPostgame()
-      loadCompletedPlayers()
+    const userId = getLocalUser()?.id
+    if (!isGameComplete || !userId) return
+    let cancelled = false
+    async function handOff(id: string) {
+      const supabase = createClient()
+      const code = await bestGroupCode(supabase, id).catch(() => null)
+      if (cancelled) return
+      if (code) {
+        // Full navigation, so the group page loads with this dive's scores
+        window.location.replace(`/group/${code}${date === getGameDate() ? '' : `?date=${date}`}`)
+        return
+      }
+      const day = await fetchDay(supabase, date, [id]).catch(() => null)
+      if (cancelled) return
+      if (day) setSoloDay(day)
+      else setLoadFailed(true)
     }
-  }, [isGameComplete, promptIds, loadPostgame, loadCompletedPlayers])
+    handOff(userId)
+    return () => { cancelled = true }
+  }, [isGameComplete, date])
 
   useEffect(() => {
     // Read the user straight from localStorage here. This effect only runs on the
@@ -819,34 +528,27 @@ function DiveScreen() {
       // If the pod can't be loaded the player can still dive alone.
       const podIds = await fetchPodIds(supabase, localUser!.id).catch(() => [localUser!.id])
       if (cancelled) return
-      podIdsRef.current = viewUserId && !podIds.includes(viewUserId) ? [...podIds, viewUserId] : podIds
+      podIdsRef.current = podIds
 
-      let complete = !!viewUserId
-      if (viewUserId) {
-        const { data } = await supabase.from('users').select('nickname').eq('id', viewUserId).single()
-        if (cancelled) return
-        setViewNickname(data?.nickname ?? null)
-      } else {
-        // Pick up at the first unanswered round. A past day is always view-only: show
-        // whatever scores exist, never start a timer. (The "TIME'S UP" expiry only
-        // happens live, when the clock crosses 05:00 UTC mid-dive.)
-        const subs = await fetchDiveSubs(supabase, date, localUser!.id).catch(() => null)
-        if (cancelled) return
-        if (!subs) { setLoadFailed(true); return }
-        setMyTotalScore(subs.reduce((sum, s) => sum + (s.score ?? 0), 0))
-        complete = subs.length >= ids.length || date !== getGameDate()
-        if (!complete) {
-          const answered = new Set(subs.map(s => s.round))
-          const startRound = ids.findIndex((_, i) => !answered.has(i + 1)) + 1
-          localRoundRef.current = startRound
-          setLocalRound(startRound)
-          // Resume this round's timer across a refresh: the clock keeps running, so a
-          // refresh costs only the time it took. Otherwise the round starts now.
-          const saved = loadRoundStart(date, localUser!.id)
-          const startedAt = saved?.round === startRound ? saved.startedAt : new Date().toISOString()
-          saveRoundStart(date, localUser!.id, startRound, startedAt)
-          startTimer(startedAt)
-        }
+      // Pick up at the first unanswered round. A past day can't be played, only
+      // recapped. (The "TIME'S UP" expiry only happens live, when the clock crosses
+      // 05:00 UTC mid-dive.)
+      const subs = await fetchDiveSubs(supabase, date, localUser!.id).catch(() => null)
+      if (cancelled) return
+      if (!subs) { setLoadFailed(true); return }
+      setMyTotalScore(subs.reduce((sum, s) => sum + (s.score ?? 0), 0))
+      const complete = subs.length >= ids.length || date !== getGameDate()
+      if (!complete) {
+        const answered = new Set(subs.map(s => s.round))
+        const startRound = ids.findIndex((_, i) => !answered.has(i + 1)) + 1
+        localRoundRef.current = startRound
+        setLocalRound(startRound)
+        // Resume this round's timer across a refresh: the clock keeps running, so a
+        // refresh costs only the time it took. Otherwise the round starts now.
+        const saved = loadRoundStart(date, localUser!.id)
+        const startedAt = saved?.round === startRound ? saved.startedAt : new Date().toISOString()
+        saveRoundStart(date, localUser!.id, startRound, startedAt)
+        startTimer(startedAt)
       }
       if (complete) {
         isGameCompleteRef.current = true
@@ -854,14 +556,15 @@ function DiveScreen() {
       }
       setPromptIds(ids)
 
-      // Podmates' answers show up live, both between rounds and on the recap.
+      if (complete) return
+
+      // Podmates' answers show up live between rounds.
       channel = supabase
         .channel(`dive:${date}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `prompt_date=eq.${date}` }, (payload) => {
           const sub = payload.new as { user_id: string; round: number }
           if (!podIdsRef.current.includes(sub.user_id)) return
           if (roundResultRef.current && sub.round === localRoundRef.current) loadRoundLeaderboard(localRoundRef.current)
-          if (isGameCompleteRef.current) loadCompletedPlayers()
         })
         .subscribe()
     }
@@ -873,7 +576,7 @@ function DiveScreen() {
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [date, viewUserId, router, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
+  }, [date, router, startTimer, loadRoundLeaderboard])
 
   async function handleSubmit() {
     if (!answerRef.current.trim() || submittingRef.current || roundResultRef.current) return
@@ -959,7 +662,7 @@ function DiveScreen() {
   const currentPromptText = currentPromptId ? (promptTexts[currentPromptId] ?? '') : ''
   const isLastRound = localRound >= totalRounds
 
-  if (!promptIds) {
+  if (!promptIds || (isGameComplete && !soloDay)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         {loadFailed
@@ -979,7 +682,7 @@ function DiveScreen() {
         <p className="kp-drift uppercase tracking-wider text-lg mb-8" style={{ lineHeight: 1.5 }}>
           Yesterday&apos;s Krillion expired.<br />Check back soon for your next dive.
         </p>
-        <button className="kp-btn-cyan" onClick={() => router.push(backTo)}>
+        <button className="kp-btn-cyan" onClick={() => router.push('/')}>
           ▲ BACK TO SURFACE ▲
         </button>
       </main>
@@ -987,130 +690,16 @@ function DiveScreen() {
   }
 
   // ── RECAP ──────────────────────────────────────────────────────────────────
-  if (isGameComplete) {
-      return (
-        <main className="min-h-screen p-6 w-full max-w-md mx-auto">
-          <button
-            aria-label="Back"
-            // Full navigation, so the page we go back to loads fresh scores
-            onClick={() => { window.location.href = backTo }}
-            style={{ display: 'flex', alignItems: 'center', width: '44px', height: '44px', margin: '-12px 0 0 -4px', background: 'none', border: 'none', cursor: 'pointer', color: '#7d93b8' }}
-          >
-            <svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-              <path d="M12 2 3 11l9 9" />
-            </svg>
-          </button>
-          <div className="mb-6">
-            <h1 className="kp-pink text-4xl tracking-widest uppercase"
-              style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
-              {isViewingOther ? 'DIVE RECAP' : 'DIVE COMPLETE'}
-            </h1>
-            <p className="kp-drift tracking-wider uppercase text-lg mt-1">
-              {isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S SCORE` : 'YOUR SCORE'}: <span className="kp-pink">{myTotalScore} PTS</span>
-            </p>
-          </div>
-
-          {/* Krillion only has the curve for the current day */}
-          {postgameData.length > 0 && date === getGameDate() && (
-            <ScoreCurve
-              score={myTotalScore}
-              label={isViewingOther ? (viewNickname ?? '').slice(0, 10).toUpperCase() : 'YOU'}
-              pod={completedLeaderboard
-                .filter(p => p.userId !== (viewUserId ?? user?.id))
-                .map(p => ({ ...p, isMe: p.userId === user?.id }))}
-              podAverage={completedLeaderboard.length > 1
-                ? Math.round(completedLeaderboard.reduce((sum, p) => sum + p.total, 0) / completedLeaderboard.length)
-                : null}
-            />
-          )}
-
-          {/* Prompt score icons — one per round */}
-          {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} title={isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'} />}
-
-          <PodAwards awards={podAwards(podAnswers)} myUserId={user?.id} />
-
-          {/* Per-round breakdown */}
-          <div className="mb-6">
-            <p className="kp-drift uppercase tracking-widest text-base mb-3">{isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'}</p>
-            {postgameData.length === 0 ? (
-              postgameError ? (
-                <button className="kp-btn-cyan" onClick={loadPostgame}>COULDN&apos;T LOAD YOUR DIVE — RETRY</button>
-              ) : (
-                <p className="kp-drift uppercase tracking-wider text-base">LOADING...</p>
-              )
-            ) : postgameData.map((item) => {
-              const tierPts = TIER_POINTS[item.userScore ?? 0] ?? 0
-              const tierLabel = TIER_LABELS[item.userScore ?? 0] ?? ''
-              const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
-
-              return (
-                <div key={item.round} style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '8px' }}>
-                  <button
-                    onClick={() => {
-                      if (!item.expanded) loadAnswerBank(item.promptId)
-                      setPostgameData(prev => prev.map(r => r.round === item.round ? { ...r, expanded: !r.expanded } : r))
-                    }}
-                    style={{
-                      width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      padding: '10px 14px', background: 'none', border: 'none', cursor: 'pointer',
-                      fontFamily: 'var(--font-vt323), monospace',
-                    }}
-                  >
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                      <span style={{ fontSize: '13px', color: '#7d93b8', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-                        PROMPT {item.round}
-                      </span>
-                      <span style={{ fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', textTransform: 'uppercase', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
-                        {promptTexts[item.promptId] ?? ''}
-                      </span>
-                      {item.userAnswer && (
-                        <span style={{ fontSize: '14px', color: '#4de3ff', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                          → {item.userAnswer}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '1px', flexShrink: 0 }}>
-                      {item.userScore ? (
-                        <>
-                          <span style={{ fontSize: '22px', color: tierColor, textShadow: `0 0 10px ${tierColor}80`, letterSpacing: '0.04em' }}>
-                            +{tierPts}
-                          </span>
-                          <span style={{ fontSize: '12px', color: `${tierColor}cc`, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                            {tierLabel}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span style={{ fontSize: '22px', color: '#7d93b8', letterSpacing: '0.04em' }}>
-                            +0
-                          </span>
-                          <span style={{ fontSize: '12px', color: '#7d93b8cc', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                            No Answer
-                          </span>
-                        </>
-                      )}
-                      <span style={{ fontSize: '14px', color: item.expanded ? '#4de3ff' : '#7d93b8', marginTop: '4px' }}>
-                        {item.expanded ? '▲' : '▼'}
-                      </span>
-                    </div>
-                  </button>
-
-                  {item.expanded && (
-                    <div style={{ borderTop: '1px solid #1b3050', padding: '12px 14px' }}>
-                      <FromTheDeep
-                        bank={answerBanks[item.promptId]}
-                        onRetry={() => loadAnswerBank(item.promptId)}
-                        podAnswers={podAnswers[item.round] ?? []}
-                        myUserId={user?.id}
-                      />
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </main>
-      )
+  if (soloDay) {
+    return (
+      <main className="min-h-screen p-6">
+        <div className="max-w-md mx-auto">
+          <BackChevron label="Home" onClick={() => router.push('/group')} />
+          <h1 className="kp-pink text-4xl tracking-widest uppercase mb-1" style={{ textShadow: '0 0 20px #ff5d8f4d' }}>DIVE COMPLETE</h1>
+        </div>
+        <DayRecap day={soloDay} isToday={date === getGameDate()} myUserId={user?.id} selectedId={user?.id} />
+      </main>
+    )
   }
 
   // ── ACTIVE GAME ────────────────────────────────────────────────────────────
@@ -1378,14 +967,6 @@ function DiveScreen() {
   )
 }
 
-// Key the screen by day + player so switching which dive you're viewing fully
-// remounts with fresh state instead of briefly showing the previous one.
-function DiveScreenKeyed() {
-  const { date } = useParams<{ date: string }>()
-  const player = useSearchParams().get('player') ?? ''
-  return <DiveScreen key={`${date}:${player}`} />
-}
-
 export default function DivePage() {
   return (
     <Suspense fallback={
@@ -1393,7 +974,7 @@ export default function DivePage() {
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <DiveScreenKeyed />
+      <DiveScreen />
     </Suspense>
   )
 }

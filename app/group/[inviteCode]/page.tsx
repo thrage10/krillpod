@@ -1,453 +1,201 @@
 'use client'
 
 /**
- * Group Detail screen — one group's home page.
- * Route: /group/[inviteCode]  (this URL is the shareable invite link)
- * Shows TODAY'S GAME results, the member list, and your button for
- * today's dive. Dives belong to players, so this is a view of its members' dives.
+ * Group screen — one group's day.
+ * Route: /group/[inviteCode]   (this URL is the shareable invite link)
+ *        ?date=<YYYY-MM-DD>    a past day instead of today
+ *        ?player=<userId>      show this player's dive in full instead of yours
+ * Until you finish today's dive it shows the button to play. After that it's the
+ * recap of your dive next to the group's.
  */
 
-import { Suspense } from 'react'
-import { useEffect, useState } from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
-import { getLocalUser } from '@/lib/identity'
-import { getGameDate } from '@/lib/game-date'
-import type { Group } from '@/lib/types'
-import { TIER_POINTS, TIER_LABELS } from '@/lib/types'
+import { Suspense, useCallback, useEffect, useState } from 'react'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import BackChevron from '@/components/BackChevron'
+import DayRecap from '@/components/DayRecap'
+import GroupMembers, { type Member } from '@/components/GroupMembers'
 import KrillLogo from '@/components/KrillLogo'
-import TodaysDive, { type DiveStatus } from '@/components/TodaysDive'
-
-type TodayPlayer = {
-  nickname: string
-  userId: string
-  total: number
-  rounds: { promptText: string; answer: string | null; score: number | null }[]
-}
-
-const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 85: '#b06aff', 100: '#ff5d8f' }
-
-// The group's game recap table: rows = players (sorted by total desc) then the
-// group's non-players, columns = each prompt with the player's answer + tier.
-// Used for TODAY'S GAME and for any past day's recap opened from PAST GAMES —
-// so every group member can see the whole group's game for that day, whether or
-// not they personally dived. Frozen player + TOTAL columns; a merged "[score]
-// name" column on mobile, split player/TOTAL on desktop (toggled with Tailwind
-// hidden/lg:table-cell, no JS). border-collapse must be `separate` for sticky
-// cells to work in Safari/Chrome; fixed widths give known `left`s.
-function GameRecapTable({
-  title,
-  players,
-  members,
-  currentNickname,
-  onOpenRow,
-  fallbackRounds,
-}: {
-  title: string
-  players: TodayPlayer[]
-  members: { nickname: string }[]
-  currentNickname: string | undefined
-  onOpenRow: (userId: string) => void
-  fallbackRounds?: number
-}) {
-  // Rows = players sorted by total desc, then non-players; cols = prompts
-  const playedSet = new Set(players.map(p => p.nickname.toLowerCase()))
-  const rows = [
-    ...players.map(p => ({ ...p, played: true as const })),
-    ...members
-      .filter(m => !playedSet.has(m.nickname.toLowerCase()))
-      .map(m => ({ nickname: m.nickname, userId: '', total: 0, rounds: [] as TodayPlayer['rounds'], played: false as const })),
-  ]
-  // Prefer the played rows' round count; fall back to the day's prompt count so
-  // the columns still render when no group member dived that day.
-  const numRounds = players[0]?.rounds.length ?? fallbackRounds ?? 0
-
-  const NAME_W = 124
-  const TOTAL_W = 72
-  const MERGED_W = 104
-
-  return (
-    <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
-      <div className="px-4 pt-4 pb-3">
-        <p className="kp-foam uppercase tracking-wider text-xl">{title}</p>
-      </div>
-      <div className="kp-today-scroll">
-        <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
-          <thead>
-            <tr style={{ background: '#0b1526' }}>
-              {/* mobile: merged score+name column */}
-              <th className="lg:hidden" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px' }} />
-              </th>
-              {/* desktop: player + TOTAL columns */}
-              <th className="hidden lg:table-cell" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
-                <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
-              </th>
-              <th className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#ff5d8f', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #ff5d8f60', whiteSpace: 'nowrap' }}>TOTAL</div>
-              </th>
-              {Array.from({ length: numRounds }).map((_, ri) => (
-                <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
-                  P{ri + 1}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, ri) => {
-              const isMe = row.nickname === currentNickname
-              const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
-              const nameColor = isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8')
-              const onOpen = row.played ? () => onOpenRow(row.userId) : undefined
-              return (
-                <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
-                  {/* mobile: merged "[score] name" */}
-                  <td
-                    className="lg:hidden"
-                    style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050', cursor: onOpen ? 'pointer' : undefined }}
-                    onClick={onOpen}
-                  >
-                    <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                      {row.played && <span style={{ color: '#ff5d8f' }}>[{row.total}] </span>}{row.nickname}
-                    </div>
-                  </td>
-                  {/* desktop: player */}
-                  <td
-                    className="hidden lg:table-cell"
-                    style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: onOpen ? 'pointer' : undefined }}
-                    onClick={onOpen}
-                  >
-                    <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                      {row.played ? `#${ri + 1} ` : ''}{row.nickname}
-                    </div>
-                  </td>
-                  {/* desktop: TOTAL */}
-                  <td className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                    <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#ff5d8f' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
-                      {row.played ? row.total : '—'}
-                    </div>
-                  </td>
-                  {Array.from({ length: numRounds }).map((_, ci) => {
-                    const round = row.rounds[ci]
-                    const pts = round?.score != null ? (TIER_POINTS[round.score] ?? round.score) : null
-                    const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
-                    const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
-                    return (
-                      <td key={ci} className="kp-today-cell" style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top' }}>
-                        {row.played ? (
-                          <>
-                            <div style={{ color: '#e8f1ff', fontSize: '16px', textTransform: 'uppercase', letterSpacing: '0.04em', overflowWrap: 'break-word' }}>{round?.answer ?? '—'}</div>
-                            {pts !== null && (
-                              <div style={{ color: tierColor, fontSize: '13px', letterSpacing: '0.05em', textTransform: 'uppercase', marginTop: '2px' }}>+{pts} {(label ?? '').toUpperCase()}</div>
-                            )}
-                          </>
-                        ) : (
-                          <div style={{ color: '#3a4a60', fontSize: '16px' }}>—</div>
-                        )}
-                      </td>
-                    )
-                  })}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
-// The members' dives for one day, best first.
-async function fetchDay(date: string, memberIds: string[]): Promise<{ numRounds: number; players: TodayPlayer[] }> {
-  const supabase = createClient()
-  const [{ data: prompts }, { data: subs }] = await Promise.all([
-    supabase.from('prompts').select('prompt_text').eq('prompt_date', date).order('krillion_prompt_id'),
-    supabase
-      .from('submissions')
-      .select('user_id, round, matched_answer, raw_answer, score, users(nickname)')
-      .eq('prompt_date', date)
-      .in('user_id', memberIds),
-  ])
-  const rounds = (prompts ?? []).map(p => ({ promptText: p.prompt_text as string, answer: null, score: null }))
-
-  const players: Record<string, TodayPlayer> = {}
-  for (const s of (subs ?? []) as any[]) {
-    const p = (players[s.user_id] ??= { nickname: s.users?.nickname ?? '?', userId: s.user_id, total: 0, rounds: [...rounds] })
-    p.total += s.score ?? 0
-    p.rounds[s.round - 1] = { ...p.rounds[s.round - 1], answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null }
-  }
-  return { numRounds: rounds.length, players: Object.values(players).sort((a, b) => b.total - a.total) }
-}
+import ScoreTable from '@/components/ScoreTable'
+import TodaysDive from '@/components/TodaysDive'
+import { answeredCount, fetchDay, type Day } from '@/lib/day'
+import { getGameDate } from '@/lib/game-date'
+import { getLocalUser } from '@/lib/identity'
+import { createClient } from '@/lib/supabase/client'
 
 const MAX_PAST_GAMES = 10
 
-function GroupDetailScreen() {
+type GroupView = { name: string; members: Member[]; pastDates: string[]; day: Day; isToday: boolean }
+
+async function loadGroup(inviteCode: string, date: string | null): Promise<GroupView | null> {
+  const supabase = createClient()
+  const { data: group, error } = await supabase
+    .from('groups')
+    .select('name, group_members(user_id, users(nickname))')
+    .eq('invite_code', inviteCode)
+    .maybeSingle()
+  if (error) throw error
+  if (!group) return null
+  // Typed as an array, but a to-one join returns a single row.
+  const people = group.group_members.map(m => ({
+    userId: m.user_id as string,
+    nickname: (m.users as unknown as { nickname: string } | null)?.nickname ?? '?',
+  }))
+  const ids = people.map(p => p.userId)
+
+  const today = getGameDate()
+  const [day, { data: dives }] = await Promise.all([
+    fetchDay(supabase, date ?? today, ids),
+    supabase
+      .from('dives')
+      .select('user_id, prompt_date, total, rounds')
+      .in('user_id', ids)
+      .order('prompt_date', { ascending: false }),
+  ])
+
+  // A dive still in progress would drag its player's average down.
+  const finished = (dives ?? []).filter(d => d.prompt_date < today || d.rounds >= day.prompts.length)
+  const members = people
+    .map(p => {
+      const totals = finished.filter(d => d.user_id === p.userId).map(d => d.total as number)
+      return { ...p, dives: totals.length, average: totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : null }
+    })
+    .sort((a, b) => (b.average ?? -1) - (a.average ?? -1))
+
+  const pastDates = [...new Set((dives ?? []).map(d => d.prompt_date as string))].filter(d => d < today).slice(0, MAX_PAST_GAMES)
+  return { name: group.name, members, pastDates, day, isToday: day.date === today }
+}
+
+const formatDate = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()
+
+function GroupScreen() {
   const { inviteCode } = useParams<{ inviteCode: string }>()
   const router = useRouter()
-  const [group, setGroup] = useState<Group | null>(null)
-  const [members, setMembers] = useState<{ nickname: string }[]>([])
-  const [pastDates, setPastDates] = useState<string[]>([])
-  const [loading, setLoading] = useState(true)
-  const [myDive, setMyDive] = useState<DiveStatus>({ prompts: 0, answered: 0, total: 0 })
-  const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
-  const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
-  // Past-game recap (opened from PAST GAMES): the whole group's table for a
-  // prior day, viewable by any member regardless of whether they dived.
-  const [memberUserIds, setMemberUserIds] = useState<string[]>([])
-  const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null)
-  const [pastPlayers, setPastPlayers] = useState<TodayPlayer[]>([])
-  const [pastNumRounds, setPastNumRounds] = useState(0)
-  const [pastLoading, setPastLoading] = useState(false)
-
+  const params = useSearchParams()
+  const date = params.get('date')
+  const playerId = params.get('player')
+  const [view, setView] = useState<GroupView | null>(null)
+  const [failed, setFailed] = useState(false)
   const user = getLocalUser()
 
+  const load = useCallback(async () => {
+    try {
+      const next = await loadGroup(inviteCode, date)
+      if (!next) { router.push('/group'); return }
+      setView(next)
+      setFailed(false)
+    } catch { setFailed(true) }
+  }, [inviteCode, date, router])
+
   useEffect(() => {
-    if (!user) { router.push('/'); return }
-    loadGroup()
-  }, [inviteCode])
+    if (!getLocalUser()) { router.push('/'); return }
+    load()
+    if (date) return
+    // Scores appear as the group dives.
+    const today = getGameDate()
+    const channel = createClient()
+      .channel(`group:${inviteCode}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `prompt_date=eq.${today}` }, load)
+      .subscribe()
+    return () => { channel.unsubscribe() }
+  }, [inviteCode, date, load, router])
 
-  async function loadGroup() {
-    const supabase = createClient()
+  // Picking someone in the table brings their dive into view.
+  const loaded = !!view
+  useEffect(() => {
+    if (playerId && loaded) document.getElementById('dive')?.scrollIntoView({ behavior: 'smooth' })
+  }, [playerId, loaded])
 
-    const { data: g } = await supabase
-      .from('groups')
-      .select()
-      .eq('invite_code', inviteCode)
-      .single()
-
-    if (!g) { router.push('/'); return }
-    setGroup(g)
-
-    const { data: memberRows } = await supabase
-      .from('group_members')
-      .select('user_id, users(nickname)')
-      .eq('group_id', g.id)
-
-    const memberUserIds = (memberRows ?? []).map((r: any) => r.user_id as string)
-    // Deduplicate by nickname (guards against duplicate user rows before DB constraint is enforced)
-    const seenNicks = new Set<string>()
-    setMembers((memberRows ?? []).flatMap((r: any) => {
-      const nick = r.users?.nickname ?? '?'
-      if (seenNicks.has(nick.toLowerCase())) return []
-      seenNicks.add(nick.toLowerCase())
-      return [{ nickname: nick }]
-    }))
-    setMemberUserIds(memberUserIds)
-
-    const gameDate = getGameDate()
-    const [today, { data: dives }] = await Promise.all([
-      fetchDay(gameDate, memberUserIds),
-      supabase
-        .from('dives')
-        .select('user_id, prompt_date, total, rounds')
-        .in('user_id', memberUserIds)
-        .order('prompt_date', { ascending: false }),
-    ])
-
-    setTodayPlayers(today.players)
-    const me = today.players.find(p => p.userId === user?.id)
-    setMyDive({
-      prompts: today.numRounds,
-      // A timed-out round is saved as an empty answer; null means not reached yet.
-      answered: me?.rounds.filter(r => r.answer !== null).length ?? 0,
-      total: me?.total ?? 0,
-    })
-
-    // Lifetime logbook. A dive still in progress would drag its player's average down.
-    const finished = (dives ?? []).filter(d => d.prompt_date < gameDate || d.rounds >= today.numRounds)
-    setLogbook(
-      (memberRows ?? []).flatMap((r: any) => {
-        const totals = finished.filter(d => d.user_id === r.user_id).map(d => d.total as number)
-        if (totals.length === 0) return []
-        const avg = totals.reduce((a, b) => a + b, 0) / totals.length
-        return [{ nickname: (r.users?.nickname ?? '?') as string, dives: totals.length, avgScore: Math.round(avg * 10) / 10 }]
-      }).sort((a, b) => b.avgScore - a.avgScore)
-    )
-
-    const dates = [...new Set((dives ?? []).map(d => d.prompt_date as string))]
-    setPastDates(dates.filter(d => d < gameDate).slice(0, MAX_PAST_GAMES))
-
-    setLoading(false)
-  }
-
-  async function loadPastGame(date: string) {
-    setSelectedPastDate(date)
-    setPastLoading(true)
-    setPastPlayers([])
-    const day = await fetchDay(date, memberUserIds)
-    setPastNumRounds(day.numRounds)
-    setPastPlayers(day.players)
-    setPastLoading(false)
-  }
-
-  const openDive = (date: string, userId?: string) =>
-    router.push(`/dive/${date}?group=${inviteCode}${userId ? `&player=${userId}` : ''}`)
-
-  if (loading) {
+  if (!view) {
     return (
       <main className="min-h-screen flex items-center justify-center">
-        <p className="kp-drift tracking-widest uppercase">LOADING...</p>
+        {failed
+          ? <button className="kp-btn-cyan" style={{ width: 'auto' }} onClick={load}>COULDN&apos;T LOAD THIS GROUP — RETRY</button>
+          : <p className="kp-drift tracking-widest uppercase">LOADING...</p>}
       </main>
     )
   }
 
-  // Past-game recap view — the whole group's table for a prior day, open to
-  // every member whether or not they personally dived that day.
-  if (selectedPastDate) {
-    const dateLabel = new Date(selectedPastDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
-    return (
-      <main className="min-h-screen p-6">
-        <div className="max-w-md mx-auto">
-          <button
-            onClick={() => { setSelectedPastDate(null); setPastPlayers([]) }}
-            style={{
-              background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace',
-              fontSize: '18px', letterSpacing: '0.08em', color: '#7d93b8', cursor: 'pointer',
-              padding: '0 0 20px 0', textTransform: 'uppercase', display: 'block',
-            }}
-            className="hover:text-[#4de3ff] transition-colors"
-          >
-            ← BACK TO {(group?.name ?? 'GROUP').toUpperCase()}
-          </button>
-          <div className="text-center mb-8 mt-2">
-            <h1 className="kp-title text-4xl sm:text-6xl mb-2">PAST GAME</h1>
-            <h2 className="kp-cyan text-2xl tracking-wider uppercase" style={{ textShadow: '0 0 20px #4de3ff4d' }}>
-              {dateLabel}
-            </h2>
-          </div>
-        </div>
-        {pastLoading ? (
-          <p className="kp-drift tracking-widest uppercase text-center">LOADING...</p>
-        ) : pastPlayers.length === 0 ? (
-          <div className="max-w-md mx-auto">
-            <p className="kp-drift uppercase tracking-wider text-lg text-center">
-              NO DIVES RECORDED FOR THIS GAME.
-            </p>
-          </div>
-        ) : (
-          <GameRecapTable
-            title={dateLabel}
-            players={pastPlayers}
-            members={members}
-            currentNickname={user?.nickname}
-            onOpenRow={(userId) => openDive(selectedPastDate, userId)}
-            fallbackRounds={pastNumRounds}
-          />
-        )}
-      </main>
-    )
+  const { name, members, pastDates, day, isToday } = view
+  const me = day.players.find(p => p.userId === user?.id)
+  const answered = answeredCount(me)
+  // The recap gives away today's answers, so it waits until your own dive is finished.
+  const showRecap = !isToday || (day.prompts.length > 0 && answered >= day.prompts.length)
+  const selectedId = playerId ?? me?.userId
+  const memberTable = <GroupMembers members={members} myUserId={user?.id} />
+
+  const select = (userId: string) => {
+    const next = new URLSearchParams(params)
+    if (userId === user?.id) next.delete('player')
+    else next.set('player', userId)
+    router.push(`/group/${inviteCode}?${next}`, { scroll: false })
+    // Covers going back to your own dive, which has no ?player to react to.
+    if (userId === user?.id) document.getElementById('dive')?.scrollIntoView({ behavior: 'smooth' })
   }
 
   return (
     <main className="min-h-screen p-6">
-      {/* Everything except TODAY'S GAME stays a fixed narrow column, centered,
-          identical on mobile and desktop (matches the groups-list page). */}
       <div className="max-w-md mx-auto">
-      {/* Back nav */}
-      <button
-        onClick={() => router.push('/group')}
-        style={{
-          background: 'none',
-          border: 'none',
-          fontFamily: 'var(--font-vt323), monospace',
-          fontSize: '18px',
-          letterSpacing: '0.08em',
-          color: '#7d93b8',
-          cursor: 'pointer',
-          padding: '0 0 20px 0',
-          textTransform: 'uppercase',
-          display: 'block',
-        }}
-        className="hover:text-[#4de3ff] transition-colors"
-      >
-        ← HOME
-      </button>
-
-      {/* Header */}
-      <div className="text-center mb-8 mt-2">
-        <div className="flex justify-center mb-3">
-          <KrillLogo size={1} />
-        </div>
-        <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
-        <h2 className="kp-cyan text-3xl tracking-wider uppercase"
-          style={{ textShadow: '0 0 20px #4de3ff4d' }}>
-          {group?.name}
-        </h2>
+        <BackChevron
+          label={isToday ? 'My groups' : 'Back to today'}
+          onClick={() => router.push(isToday ? '/group' : `/group/${inviteCode}`)}
+        />
+        {showRecap ? (
+          <div className={isToday ? 'mb-2' : 'mb-6'}>
+            <h1 className="kp-pink text-4xl tracking-widest uppercase" style={{ textShadow: '0 0 20px #ff5d8f4d', overflowWrap: 'anywhere' }}>{name}</h1>
+            {!isToday && <p className="kp-cyan tracking-wider uppercase text-xl">{formatDate(day.date)}</p>}
+          </div>
+        ) : (
+          <div className="text-center mb-8">
+            <div className="flex justify-center mb-3"><KrillLogo size={1} /></div>
+            <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
+            <h2 className="kp-cyan text-3xl tracking-wider uppercase" style={{ textShadow: '0 0 20px #4de3ff4d' }}>{name}</h2>
+          </div>
+        )}
       </div>
 
-      </div>
-
-      {/* Today's game panel — same narrow width as the rest on mobile (table
-          scrolls with frozen player + TOTAL columns); on desktop (lg+) a wide
-          centered container where the whole table fits with no scroll at all
-          (see .kp-today-* rules in globals.css). */}
-      {/* The table gives away the answers, so it waits until your own dive is finished. */}
-      {myDive.prompts > 0 && myDive.answered >= myDive.prompts ? (
-        <GameRecapTable
-          title="TODAY'S GAME"
-          players={todayPlayers}
-          members={members}
-          currentNickname={user?.nickname}
-          onOpenRow={(userId) => openDive(getGameDate(), userId)}
+      {showRecap ? (
+        <DayRecap
+          day={day}
+          isToday={isToday}
+          myUserId={user?.id}
+          selectedId={selectedId}
+          table={
+            <ScoreTable
+              title={isToday ? "TODAY'S GAME" : 'SCORES'}
+              day={day}
+              members={members}
+              myUserId={user?.id}
+              selectedId={selectedId}
+              onSelect={select}
+            />
+          }
+          members={memberTable}
         />
       ) : (
         <div className="max-w-md mx-auto">
-          <TodaysDive {...myDive} onOpen={() => openDive(getGameDate())} />
+          <TodaysDive
+            prompts={day.prompts.length}
+            answered={answered}
+            total={me?.total ?? 0}
+            onOpen={() => router.push(`/dive/${day.date}`)}
+          />
+          {memberTable}
         </div>
       )}
 
-      {/* Group members — lifetime stats */}
-      {logbook.length > 0 && (
-        <div className="max-w-md mx-auto mb-8">
-          <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
-          <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
-              <thead>
-                <tr style={{ background: '#071020', borderBottom: '1px solid #1b3050' }}>
-                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'left', textTransform: 'uppercase' }}>PLAYER</th>
-                  <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60' }}>AVG SCORE</th>
-                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase' }}>DIVES</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logbook.map(({ nickname, dives, avgScore }, i) => (
-                  <tr key={nickname} style={{ background: nickname === user?.nickname ? '#0d1f2e' : i % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: nickname === user?.nickname ? 'inset 0 0 0 1px #4de3ff30' : undefined }}>
-                    <td style={{ color: nickname === user?.nickname ? '#4de3ff' : '#e8f1ff', fontSize: '20px', letterSpacing: '0.07em', padding: '10px 16px', textTransform: 'uppercase', textShadow: nickname === user?.nickname ? '0 0 10px #4de3ff60' : undefined, borderBottom: '1px solid #1b3050' }}>{nickname}</td>
-                    <td style={{ color: '#ff5d8f', fontSize: '24px', padding: '10px 16px', textAlign: 'right', textShadow: '0 0 10px #ff5d8f40', borderBottom: '1px solid #1b3050' }}>{avgScore.toFixed(1)}</td>
-                    <td style={{ color: '#7d93b8', fontSize: '20px', padding: '10px 16px', textAlign: 'right', borderBottom: '1px solid #1b3050' }}>{dives}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Past games */}
-      {pastDates.length > 0 && (
+      {isToday && pastDates.length > 0 && (
         <div className="max-w-md mx-auto">
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
-            {pastDates.map((date) => (
+            {pastDates.map(d => (
               <button
-                key={date}
-                onClick={() => loadPastGame(date)}
-                className="flex justify-between items-center px-4 py-3 text-left"
-                style={{
-                  background: '#101d33',
-                  boxShadow: '0 0 0 1px #1b3050',
-                  fontFamily: 'var(--font-vt323), monospace',
-                  border: 'none',
-                  cursor: 'pointer',
-                  transition: 'box-shadow 0.15s',
-                  width: '100%',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.boxShadow = '0 0 0 1px #4de3ff40')}
-                onMouseLeave={(e) => (e.currentTarget.style.boxShadow = '0 0 0 1px #1b3050')}
+                key={d}
+                onClick={() => router.push(`/group/${inviteCode}?date=${d}`)}
+                className="kp-foam px-4 py-3 text-left tracking-wider text-lg uppercase"
+                style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', fontFamily: 'var(--font-vt323), monospace', cursor: 'pointer' }}
               >
-                <span className="kp-foam tracking-wider text-lg uppercase">
-                  {new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}
-                </span>
+                {formatDate(d)}
               </button>
             ))}
           </div>
@@ -457,14 +205,14 @@ function GroupDetailScreen() {
   )
 }
 
-export default function GroupDetailPage() {
+export default function GroupPage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <GroupDetailScreen />
+      <GroupScreen />
     </Suspense>
   )
 }
