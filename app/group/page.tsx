@@ -139,13 +139,13 @@ function HomeScreen() {
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
                 style={diveFinished ? {
-                  background: '#d81e3f',
-                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7a1024, 0 0 20px #ff444466',
+                  background: '#ff5d8f',
+                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
                   fontFamily: 'var(--font-vt323), monospace',
                   border: 'none',
                   cursor: 'pointer',
                   width: '100%',
-                  color: '#e8f1ff',
+                  color: '#050a14',
                 } : {
                   background: '#0f6b38',
                   boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #063d20, 0 0 20px #4dff8866',
