@@ -122,7 +122,10 @@ function HomeScreen() {
         </button>
       </div>
 
-      <TodaysDive {...dive} onOpen={() => router.push(`/dive/${getGameDate()}`)} />
+      {/* Hide the dive card once today's dive is finished — no recap needed here */}
+      {!(dive.prompts > 0 && dive.answered >= dive.prompts) && (
+        <TodaysDive {...dive} onOpen={() => router.push(`/dive/${getGameDate()}`)} />
+      )}
 
       {groups.length > 0 ? (
         <div style={{ border: '2px solid #4dff88', boxShadow: '0 0 20px #4dff8820', padding: '14px', marginBottom: '24px' }}>
