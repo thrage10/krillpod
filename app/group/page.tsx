@@ -128,8 +128,8 @@ function HomeScreen() {
       )}
 
       {groups.length > 0 ? (
-        <div style={{ border: '2px solid #4dff88', boxShadow: '0 0 20px #4dff8820', padding: '14px', marginBottom: '24px' }}>
-          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4dff88', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
+        <div style={{ border: '2px solid #ff4444', boxShadow: '0 0 20px #ff444420', padding: '14px', marginBottom: '24px' }}>
+          <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#ff4444', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
           <div className="flex flex-col gap-3">
             {groups.map((g) => (
               <button
@@ -137,16 +137,16 @@ function HomeScreen() {
                 onClick={() => router.push(`/group/${g.invite_code}`)}
                 className="flex items-center justify-between px-5 py-4 text-left"
                 style={{
-                  background: 'transparent',
-                  boxShadow: '0 0 0 2px #050a14, 0 0 0 3px #4dff88, 0 0 16px #4dff8833',
+                  background: '#ff5d8f',
+                  boxShadow: '0 0 0 2px #050a14, 0 3px 0 2px #7d1d3c, 0 0 20px #ff5d8f80',
                   fontFamily: 'var(--font-vt323), monospace',
                   border: 'none',
                   cursor: 'pointer',
                   width: '100%',
-                  color: '#4dff88',
+                  color: '#050a14',
                 }}
               >
-                <span className="tracking-wider text-2xl uppercase" style={{ textShadow: '0 0 8px #4dff8899' }}>{g.name}</span>
+                <span className="tracking-wider text-2xl uppercase font-bold">{g.name}</span>
               </button>
             ))}
           </div>
