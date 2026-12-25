@@ -92,6 +92,8 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
     placed.push({ left, right, y: textY })
     return { name, dotX, dotY: yAt(dotX), textX, textY }
   }
+  // The focused player's own label is placed first, so it sits closest to the curve.
+  const mine = place(label, x)
   const markers = [...pod].sort((a, b) => a.total - b.total).map(p => ({
     ...p,
     ...place(p.isMe ? 'YOU' : p.nickname.toUpperCase(), xOf(p.total)),
@@ -100,7 +102,6 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
   const average = podAverage === null ? null : place('POD AVG', xOf(podAverage))
   const top = Math.min(0, ...placed.map(l => l.y - LABEL_H))
 
-  const labelX = Math.min(Math.max(x, 16), W - 16)
   const better = curve.betterThan >= 99.5 ? curve.betterThan.toFixed(2) : curve.betterThan
 
   return (
@@ -118,15 +119,16 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
         <path d={area} fill="url(#curve-fill)" clipPath="url(#curve-beaten)" />
         <path d={line} fill="none" stroke="#4de3ff" strokeWidth="1.4" strokeOpacity="0.8" />
         <line x1="0" y1={BASE} x2={W} y2={BASE} stroke="#1b3050" />
-        {TICKS.filter(s => Math.abs(xOf(s) - labelX) > 26).map(s => (
+        {TICKS.map(s => (
           <text key={s} x={xOf(s)} y="97" fontSize="10" fill="#7d93b8" opacity="0.7"
             textAnchor={s === 0 ? 'start' : s === MAX_DAY_SCORE ? 'end' : 'middle'}>{s}</text>
         ))}
         {average && (
-          <>
-            <line x1={average.dotX} y1={average.textY + 3} x2={average.dotX} y2={BASE} stroke="#ffd166" strokeWidth="1" strokeDasharray="3 2.5" />
+          <g>
+            <line x1={average.dotX} y1={average.dotY} x2={average.textX} y2={average.textY + 2} stroke="#ffd166" strokeWidth="0.6" strokeOpacity="0.5" />
+            <circle cx={average.dotX} cy={average.dotY} r="2.2" fill="#ffd166" />
             <text x={average.textX} y={average.textY} fontSize="10" fill="#ffd166" textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{average.name}</text>
-          </>
+          </g>
         )}
         {/* Lines first, so they pass behind every name */}
         {markers.map(m => (
@@ -142,8 +144,9 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
           )
         })}
         <line x1={x} y1={y} x2={x} y2={BASE} stroke="#ff5d8f" strokeWidth="1.6" />
+        <line x1={x} y1={y} x2={mine.textX} y2={mine.textY + 2} stroke="#ff5d8f" strokeWidth="0.8" strokeOpacity="0.6" />
         <circle cx={x} cy={y} r="3" fill="#ff5d8f" />
-        <text x={labelX} y="97" fontSize="11" fill="#ff5d8f" textAnchor="middle">{label}</text>
+        <text x={mine.textX} y={mine.textY} fontSize="11" fill="#ff5d8f" textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{label}</text>
       </svg>
       <p style={{ color: '#4de3ff', fontSize: '17px', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
         Better than {better}% of {isToday ? 'today' : 'that day'}&apos;s players
