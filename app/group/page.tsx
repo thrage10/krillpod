@@ -118,7 +118,7 @@ function HomeScreen() {
             cursor: 'pointer',
             padding: '6px 14px 5px',
             textTransform: 'uppercase',
-            boxShadow: '0 0 0 2px #050a14, 0 0 0 4px #b06aff, 0 3px 0 4px #1a0a30, 0 0 14px #b06aff4d',
+            boxShadow: '0 0 0 2px #050a14, 0 0 0 4px #ffffff, 0 3px 0 4px #1a0a30, 0 0 14px #ffffff4d',
           }}
         >
           SWITCH USER
