@@ -1,8 +1,10 @@
 'use client'
 
 /**
- * Room Game screen — the live, timed Krillion game for one room.
- * Route: /room/[roomId]
+ * Dive screen — one player's Krillion game for one day.
+ * Route: /dive/[date]          your dive: play today's, or recap a finished one
+ *        ?player=<userId>      read-only recap of someone else's dive
+ *        ?group=<inviteCode>   the group page to go back to
  * Runs the rounds, countdown timer, live scoring, and the post-game
  * "dive complete" recap screen.
  */
@@ -13,8 +15,9 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
-import type { Room, Submission, Answer } from '@/lib/types'
+import type { Answer } from '@/lib/types'
 import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
+import { fetchPodIds } from '@/lib/pod'
 import { podAwards, type PodAnswer } from '@/lib/awards'
 import PodAwards from '@/components/PodAwards'
 import ScoreCurve from '@/components/ScoreCurve'
@@ -22,20 +25,19 @@ import TierBadge from '@/components/TierBadge'
 
 const ROUND_SECONDS = 28
 
-// Per-user, per-room record of when the current round's timer started, kept in
+// Per-user, per-day record of when the current round's timer started, kept in
 // localStorage so a page refresh RESUMES the dive and keeps the timer running
 // (the player loses only the few seconds the refresh took) instead of restarting
-// the round or being bounced out. The key includes the roomId, so each day's new
-// room gets a fresh entry automatically.
-function roundStartKey(roomId: string, userId: string) {
-  return `krillpod_round_${roomId}_${userId}`
+// the round or being bounced out.
+function roundStartKey(date: string, userId: string) {
+  return `krillpod_round_${date}_${userId}`
 }
-function saveRoundStart(roomId: string, userId: string, round: number, startedAt: string) {
-  try { localStorage.setItem(roundStartKey(roomId, userId), JSON.stringify({ round, startedAt })) } catch {}
+function saveRoundStart(date: string, userId: string, round: number, startedAt: string) {
+  try { localStorage.setItem(roundStartKey(date, userId), JSON.stringify({ round, startedAt })) } catch {}
 }
-function loadRoundStart(roomId: string, userId: string): { round: number; startedAt: string } | null {
+function loadRoundStart(date: string, userId: string): { round: number; startedAt: string } | null {
   try {
-    const raw = localStorage.getItem(roundStartKey(roomId, userId))
+    const raw = localStorage.getItem(roundStartKey(date, userId))
     const p = raw ? JSON.parse(raw) : null
     return p && typeof p.round === 'number' && typeof p.startedAt === 'string' ? p : null
   } catch { return null }
@@ -43,61 +45,30 @@ function loadRoundStart(roomId: string, userId: string): { round: number; starte
 
 type DiveSub = { round: number; matched_answer: string | null; raw_answer: string | null; score: number | null }
 
-// Read a player's dive for the day this room belongs to — from whichever group's
-// room they actually dived in, not just this one.
-//
-// Each player gets ONE dive per day, shared across all their groups, but rooms
-// are per-group (see /api/room). So a member of several groups dives from a
-// single group's room, and opening the game from a DIFFERENT group's "PAST
-// GAMES" list (or tapping that player's TODAY'S GAME row there) lands on a room
-// that holds none of their submissions. Every room for a given prompt_date is
-// built from the same canonical prompts in the same order, so round N is the
-// same prompt in every room that day — which lets us fall back to a sibling
-// room. Prefer this room's rows; otherwise use the player's rows from any room
-// sharing the prompt_date. This mirrors how the pod leaderboard
-// (loadCompletedPlayers) already aggregates cross-room, which is why the
-// leaderboard was always right while the per-player dive detail could come up
-// empty. Throws only on the first query's error, so the caller can offer a retry.
-async function fetchDiveSubs(
-  supabase: ReturnType<typeof createClient>,
-  roomId: string,
-  promptDate: string | null | undefined,
-  targetUserId: string,
-): Promise<DiveSub[]> {
-  const { data: here, error } = await supabase
+// One player's answers for one day.
+async function fetchDiveSubs(supabase: ReturnType<typeof createClient>, date: string, userId: string): Promise<DiveSub[]> {
+  const { data, error } = await supabase
     .from('submissions')
     .select('round, matched_answer, raw_answer, score')
-    .eq('room_id', roomId)
-    .eq('user_id', targetUserId)
+    .eq('prompt_date', date)
+    .eq('user_id', userId)
   if (error) throw error
-  if ((here?.length ?? 0) > 0 || !promptDate) return (here ?? []) as DiveSub[]
-
-  // No rows in this room — the dive was done from a sibling group's room that day.
-  const { data: siblingRooms } = await supabase
-    .from('rooms')
-    .select('id')
-    .eq('prompt_date', promptDate)
-  const siblingIds = (siblingRooms ?? [])
-    .map((r: { id: string }) => r.id)
-    .filter((id: string) => id !== roomId)
-  if (siblingIds.length === 0) return []
-
-  const { data: elsewhere } = await supabase
-    .from('submissions')
-    .select('round, matched_answer, raw_answer, score')
-    .in('room_id', siblingIds)
-    .eq('user_id', targetUserId)
-
-  // One dive per day, but guard against rows in more than one sibling room by
-  // keeping the first row seen per round.
-  const byRound: Record<number, DiveSub> = {}
-  for (const s of (elsewhere ?? []) as DiveSub[]) {
-    if (!byRound[s.round]) byRound[s.round] = s
-  }
-  return Object.values(byRound)
+  return data
 }
 
-type RoomMember = { user_id: string; status: string; users: { nickname: string } }
+function toPostgameRounds(promptIds: string[], subs: DiveSub[]): PostgameRound[] {
+  return promptIds.map((promptId, idx) => {
+    const sub = subs.find(s => s.round === idx + 1)
+    return {
+      round: idx + 1,
+      promptId,
+      userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
+      userScore: sub?.score ?? null,
+      expanded: false,
+    }
+  })
+}
+
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { userId: string; nickname: string; total: number }
 type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
@@ -529,22 +500,18 @@ function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
   )
 }
 
-function RoomGameScreen() {
-  const { roomId } = useParams<{ roomId: string }>()
+function DiveScreen() {
+  const { date } = useParams<{ date: string }>()
   const router = useRouter()
   const user = getLocalUser()
-  // ?view=<userId> opens this room as a read-only recap of that player's dive
-  // (used when you click someone's score in a group's TODAY'S GAME table), rather
-  // than joining/starting a dive yourself.
   const searchParams = useSearchParams()
-  const viewUserId = searchParams.get('view')
+  const viewUserId = searchParams.get('player')
+  const groupCode = searchParams.get('group')
   const isViewingOther = !!viewUserId && viewUserId !== user?.id
 
-  const [room, setRoom] = useState<Room | null>(null)
-  const [groupCode, setGroupCode] = useState<string | null>(null)
+  // The day's prompts in round order; null until loaded.
+  const [promptIds, setPromptIds] = useState<string[] | null>(null)
   const [promptTexts, setPromptTexts] = useState<Record<string, string>>({})
-  const [members, setMembers] = useState<RoomMember[]>([])
-  const [submissions, setSubmissions] = useState<(Submission & { nickname: string })[]>([])
   const [answer, setAnswer] = useState('')
   const [roundResult, setRoundResult] = useState<RoundResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -555,6 +522,7 @@ function RoomGameScreen() {
   const [podAnswers, setPodAnswers] = useState<Record<number, PodAnswer[]>>({})
   const [isGameComplete, setIsGameComplete] = useState(false)
   const [expired, setExpired] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
   const [noMatchText, setNoMatchText] = useState<string | null>(null)
   const [fuzzyPending, setFuzzyPending] = useState<{ matchedAnswer: string; score: number | null; data: any } | null>(null)
@@ -578,42 +546,14 @@ function RoomGameScreen() {
   const postgameRequestedRef = useRef(false)
   const requestedBanksRef = useRef(new Set<string>())
   const totalRoundsRef = useRef(7)
-  const roomRef = useRef<Room | null>(null)
+  const podIdsRef = useRef<string[]>([])
 
   const loadCompletedPlayers = useCallback(async () => {
-    const currentRoom = roomRef.current
-    if (!currentRoom || !currentRoom.prompt_date) return
-    const supabase = createClient()
-    const totalRounds = totalRoundsRef.current
-
-    // Each player gets one dive per day shared across all their groups, and rooms
-    // are per-group — so a group member may have dived from a different group's
-    // room (a different room_id) for the same day. Aggregate submissions across
-    // every room with this room's prompt_date, scoped to this group's members
-    // (mirrors the group page's TODAY'S GAME), so the pod leaderboard shows
-    // everyone in the group who dived today, not just those who used this room.
-    let memberIds: string[] = []
-    if (currentRoom.group_id) {
-      const { data: memberRows } = await supabase
-        .from('group_members')
-        .select('user_id')
-        .eq('group_id', currentRoom.group_id)
-      memberIds = (memberRows ?? []).map((r: any) => r.user_id as string)
-    }
-
-    const { data: todayRooms } = await supabase
-      .from('rooms')
-      .select('id')
-      .eq('prompt_date', currentRoom.prompt_date)
-    const todayRoomIds = (todayRooms ?? []).map((r: any) => r.id as string)
-    if (todayRoomIds.length === 0) { setCompletedLeaderboard([]); return }
-
-    let query = supabase
+    const { data } = await createClient()
       .from('submissions')
       .select('user_id, round, raw_answer, matched_answer, score, time_ms, users(nickname)')
-      .in('room_id', todayRoomIds)
-    if (memberIds.length > 0) query = query.in('user_id', memberIds)
-    const { data } = await query
+      .eq('prompt_date', date)
+      .in('user_id', podIdsRef.current)
 
     if (!data) return
 
@@ -621,18 +561,12 @@ function RoomGameScreen() {
     ;(data as any[]).forEach((s: any) => {
       const uid = s.user_id
       if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Map() }
-      // Dedupe by round so a stray duplicate (or a second room) can't double-count.
-      if (userMap[uid].rounds.has(s.round)) return
       userMap[uid].rounds.set(s.round, { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null, timeMs: s.time_ms ?? null })
       if (s.score != null) userMap[uid].total += s.score
     })
 
-    // Anyone who submitted at least one round today has played their daily dive.
-    // A skipped/timed-out round (including the LAST round) leaves no submission row,
-    // so requiring every round — or specifically the final round — would wrongly
-    // drop a diver who finished but timed one out. Mirrors TODAY'S GAME's test.
+    // Anyone with an answer has dived, even if they haven't finished.
     const completed = Object.entries(userMap)
-      .filter(([, u]) => u.rounds.size > 0)
       .sort(([, a], [, b]) => b.total - a.total)
       .map(([userId, { nickname, total: pts }]) => ({ userId, nickname, total: pts }))
 
@@ -641,7 +575,7 @@ function RoomGameScreen() {
     // The same dives by round, for each prompt's FROM THE DEEP. A diver with no row
     // for a round still gets an entry (no answer).
     const byRound: Record<number, PodAnswer[]> = {}
-    for (let round = 1; round <= (currentRoom.prompt_ids ?? []).length; round++) {
+    for (let round = 1; round <= totalRoundsRef.current; round++) {
       byRound[round] = Object.entries(userMap)
         .map(([userId, u]) => ({
           userId,
@@ -654,14 +588,15 @@ function RoomGameScreen() {
         .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     }
     setPodAnswers(byRound)
-  }, [])
+  }, [date])
 
   const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
     const supabase = createClient()
     const { data } = await supabase
       .from('submissions')
       .select('user_id, raw_answer, matched_answer, score, users(nickname)')
-      .eq('room_id', roomId)
+      .eq('prompt_date', date)
+      .in('user_id', podIdsRef.current)
       .eq('round', roundNum)
 
     if (!data) return
@@ -680,7 +615,8 @@ function RoomGameScreen() {
     const { data: cumSubs } = await supabase
       .from('submissions')
       .select('user_id, score, users(nickname)')
-      .eq('room_id', roomId)
+      .eq('prompt_date', date)
+      .in('user_id', podIdsRef.current)
       .lte('round', roundNum)
 
     if (cumSubs) {
@@ -699,32 +635,20 @@ function RoomGameScreen() {
       })
       setMemberDepths(depths)
     }
-  }, [roomId])
+  }, [date, user?.id])
 
   // The dive chart and per-round breakdown need only the player's own scores.
   // Example answers load separately, when a prompt is opened (loadAnswerBank).
   const loadPostgame = useCallback(async () => {
-    if (!room || !user) return
+    const targetUserId = viewUserId ?? user?.id
+    if (!promptIds || !targetUserId) return
     setPostgameError(false)
-    const supabase = createClient()
-    // In view mode show the clicked player's dive; otherwise the current user's.
-    const targetUserId = viewUserId ?? user.id
-    let userSubs: DiveSub[]
     try {
-      userSubs = await fetchDiveSubs(supabase, roomId, room.prompt_date, targetUserId)
-    } catch { setPostgameError(true); return }
-    setMyTotalScore(userSubs.reduce((sum, s) => sum + (s.score ?? 0), 0))
-    setPostgameData((room.prompt_ids ?? []).map((promptId, idx) => {
-      const sub = userSubs.find((s) => s.round === idx + 1)
-      return {
-        round: idx + 1,
-        promptId,
-        userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
-        userScore: sub?.score ?? null,
-        expanded: false,
-      }
-    }))
-  }, [roomId, room, user, viewUserId])
+      const subs = await fetchDiveSubs(createClient(), date, targetUserId)
+      setMyTotalScore(subs.reduce((sum, s) => sum + (s.score ?? 0), 0))
+      setPostgameData(toPostgameRounds(promptIds, subs))
+    } catch { setPostgameError(true) }
+  }, [date, promptIds, user?.id, viewUserId])
 
   // Fetch one prompt's answer bank the first time its row is expanded.
   const loadAnswerBank = useCallback(async (promptId: string) => {
@@ -764,7 +688,7 @@ function RoomGameScreen() {
   }, [])
 
   // Force-expire an in-progress dive whose game day has rolled over (05:00 UTC).
-  // Stops the timer, deletes this player's partial submissions (no score logged),
+  // Stops the timer, deletes this player's partial answers (no score logged),
   // and shows the "yesterday's Krillion expired" screen.
   const expireDive = useCallback(() => {
     if (expired) return
@@ -772,29 +696,26 @@ function RoomGameScreen() {
     submittingRef.current = true // block any in-flight submit from recording
     setExpired(true)
     if (user) {
-      fetch('/api/room/expire', {
+      fetch('/api/dive/expire', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roomId, userId: user.id }),
+        body: JSON.stringify({ date, userId: user.id }),
       }).catch(() => {})
     }
-  }, [expired, roomId, user])
+  }, [expired, date, user])
 
   // While mid-dive, watch for the game day rolling over (05:00 UTC). When the
-  // room's prompt_date is no longer the current game date, expire the dive.
-  // View mode and already-complete dives are exempt.
+  // dive's date is no longer the current game date, expire it. View mode and
+  // already-complete dives (which includes any past day) are exempt.
   useEffect(() => {
-    if (expired || isViewingOther) return
+    if (!promptIds || expired || isViewingOther) return
     const check = () => {
-      const r = roomRef.current
-      if (r && r.prompt_date && !isGameCompleteRef.current && r.prompt_date !== getGameDate()) {
-        expireDive()
-      }
+      if (!isGameCompleteRef.current && date !== getGameDate()) expireDive()
     }
     check()
     const id = setInterval(check, 20000)
     return () => clearInterval(id)
-  }, [expired, isViewingOther, expireDive])
+  }, [date, promptIds, expired, isViewingOther, expireDive])
 
   const autoSubmit = useCallback(async () => {
     // The timer expired: this is the round's FINAL submission. We send final:true
@@ -806,11 +727,11 @@ function RoomGameScreen() {
     const currentAnswer = answerRef.current.trim()
 
     try {
-      const res = await fetch('/api/room/submit', {
+      const res = await fetch('/api/dive/submit', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          roomId: roomId,
+          date,
           userId: user!.id,
           answer: currentAnswer,
           round: localRoundRef.current,
@@ -841,26 +762,26 @@ function RoomGameScreen() {
       submittingRef.current = false
       loadRoundLeaderboard(localRoundRef.current)
     }
-  }, [roomId, user, loadRoundLeaderboard, myTotalScore, expireDive])
+  }, [date, user, loadRoundLeaderboard, myTotalScore, expireDive])
 
-  // Trigger async leaderboard when last round is submitted
+  // Move to the recap once the last round is scored and its descent has played
   useEffect(() => {
-    if (!roundResult || !room || room.mode !== 'async') return
+    if (!roundResult) return
     if (localRound < totalRoundsRef.current) return
     if (isGameCompleteRef.current) return
     if (descentPhase === 'animating') return
     isGameCompleteRef.current = true
     setIsGameComplete(true)
-  }, [roundResult, room, localRound, descentPhase])
+  }, [roundResult, localRound, descentPhase])
 
-  // Load postgame data once, whether the player just finished or came back to a completed room
+  // Load postgame data once, whether the player just finished or came back to a finished dive
   useEffect(() => {
-    if (isGameComplete && room && !postgameRequestedRef.current) {
+    if (isGameComplete && promptIds && !postgameRequestedRef.current) {
       postgameRequestedRef.current = true
       loadPostgame()
       loadCompletedPlayers()
     }
-  }, [isGameComplete, room, loadPostgame, loadCompletedPlayers])
+  }, [isGameComplete, promptIds, loadPostgame, loadCompletedPlayers])
 
   useEffect(() => {
     // Read the user straight from localStorage here. This effect only runs on the
@@ -876,173 +797,69 @@ function RoomGameScreen() {
     let cancelled = false
 
     async function setup() {
-      // This effect re-runs on roomId/?view change; the component may stay mounted
-      // across client navigations, so reset the "postgame loaded" guard to force a
-      // fresh dive load for the new room/player.
-      postgameRequestedRef.current = false
-
-      let r = (await supabase.from('rooms').select('*').eq('id', roomId).single()).data
-      if (!r && !cancelled) {
-        // One transient-null retry before giving up, so a hiccup on refresh never
-        // kicks a mid-dive player out of their room.
+      const loadPrompts = async () => (await supabase
+        .from('prompts')
+        .select('id, prompt_text')
+        .eq('prompt_date', date)
+        .order('krillion_prompt_id')).data
+      let prompts = await loadPrompts()
+      if (!prompts && !cancelled) {
+        // One retry before giving up, so a hiccup on refresh never kicks out a
+        // mid-dive player.
         await new Promise((res) => setTimeout(res, 400))
-        r = (await supabase.from('rooms').select('*').eq('id', roomId).single()).data
+        prompts = await loadPrompts()
       }
       if (cancelled) return
-      if (!r) { router.push('/'); return }
+      if (!prompts?.length) { router.push('/group'); return }
+      const ids = prompts.map(p => p.id as string)
+      totalRoundsRef.current = ids.length
+      setPromptTexts(Object.fromEntries(prompts.map(p => [p.id, p.prompt_text])))
 
-      if (r.prompt_ids?.length) {
-        totalRoundsRef.current = r.prompt_ids.length
-        const { data: ps } = await supabase
-          .from('prompts')
-          .select('id, prompt_text')
-          .in('id', r.prompt_ids)
-        const map: Record<string, string> = {}
-        ps?.forEach((p: { id: string; prompt_text: string }) => { map[p.id] = p.prompt_text })
-        setPromptTexts(map)
-      }
-
-      if (r.group_id) {
-        const { data: g } = await supabase
-          .from('groups')
-          .select('invite_code')
-          .eq('id', r.group_id)
-          .single()
-        if (g) setGroupCode(g.invite_code)
-      }
-
+      // If the pod can't be loaded the player can still dive alone.
+      const podIds = await fetchPodIds(supabase, localUser!.id).catch(() => [localUser!.id])
       if (cancelled) return
+      podIdsRef.current = viewUserId && !podIds.includes(viewUserId) ? [...podIds, viewUserId] : podIds
 
-      // View-only recap of a clicked player's dive: show their completed results,
-      // don't start a timer, join the room, or begin a dive. We load the dive
-      // directly here (this effect re-runs whenever ?view changes) rather than via
-      // the once-only postgame effect — otherwise switching from one player to
-      // another in the same room kept showing the first player's dive until a
-      // manual refresh, because the room component stays mounted and the loader's
-      // "load once" ref blocked the reload.
+      let complete = !!viewUserId
       if (viewUserId) {
-        const [{ data: vu }, vsubs] = await Promise.all([
-          supabase.from('users').select('nickname').eq('id', viewUserId).single(),
-          // Cross-room: this player may have dived from a different group's room.
-          fetchDiveSubs(supabase, roomId, r.prompt_date, viewUserId).catch(() => [] as DiveSub[]),
-        ])
+        const { data } = await supabase.from('users').select('nickname').eq('id', viewUserId).single()
         if (cancelled) return
-        setViewNickname(vu?.nickname ?? null)
-        setMyTotalScore((vsubs ?? []).reduce((sum: number, s) => sum + (s.score ?? 0), 0))
-        setPostgameData((r.prompt_ids ?? []).map((promptId: string, idx: number) => {
-          const sub = (vsubs ?? []).find((s) => s.round === idx + 1)
-          return {
-            round: idx + 1,
-            promptId,
-            userAnswer: sub?.matched_answer ?? sub?.raw_answer ?? null,
-            userScore: sub?.score ?? null,
-            expanded: false,
-          }
-        }))
-        // Mark loaded so the once-only postgame effect doesn't overwrite this with
-        // the current viewer's own dive.
-        postgameRequestedRef.current = true
-        roomRef.current = r
-        setRoom(r)
-        isGameCompleteRef.current = true
-        setIsGameComplete(true)
-        await loadMembers(supabase)
-        await loadCompletedPlayers()
-        return
-      }
-
-      // For async rooms, start the user at their own first unanswered round,
-      // not the server's current_round (which advances as others finish).
-      let userStartRound = r.mode === 'sync' ? (r.current_round ?? 1) : 1
-      if (r.mode === 'async' && localUser) {
-        const { data: userSubs } = await supabase
-          .from('submissions')
-          .select('round, score')
-          .eq('room_id', roomId)
-          .eq('user_id', localUser.id)
-        const completedCount = (userSubs ?? []).length
-        const totalScore = (userSubs ?? []).reduce((sum: number, s: any) => sum + (s.score ?? 0), 0)
-        setMyTotalScore(totalScore)
-        userStartRound = Math.min(completedCount + 1, (r.prompt_ids ?? []).length || 1)
-        const isComplete = completedCount > 0 && completedCount >= ((r.prompt_ids ?? []).length || 0)
-        // A prior day's dive is always view-only: show whatever scores exist as a
-        // recap, never resume or start a timer. (The "TIME'S UP" expiry only
-        // happens LIVE via the interval below, when the clock crosses 05:00 UTC
-        // while you're actually mid-dive — never just from opening a past day.)
-        const isPastDay = !!r.prompt_date && r.prompt_date !== getGameDate()
-        if (isComplete || isPastDay) {
-          isGameCompleteRef.current = true
-          setIsGameComplete(true)
-        }
-      }
-
-      roomRef.current = r
-      setRoom(r)
-      setLocalRound(userStartRound)
-      localRoundRef.current = userStartRound
-      if (!isGameCompleteRef.current && (r.status === 'active' || (r.mode === 'async' && r.status === 'revealed'))) {
-        if (r.mode === 'sync') {
-          // Sync: use the server timestamp so all clients share the same countdown.
-          startTimer(r.round_started_at ?? new Date().toISOString())
-        } else {
-          // Async: resume THIS round's timer across a refresh. If we saved a start
-          // for the round the player is resuming into, continue from it (the clock
-          // keeps running, so a mid-round refresh costs only the refresh time);
-          // otherwise this is a fresh entry into the round, so start now.
-          const saved = loadRoundStart(roomId, localUser!.id)
-          let startedAt: string
-          if (saved && saved.round === userStartRound) {
-            startedAt = saved.startedAt
-          } else {
-            startedAt = new Date().toISOString()
-            saveRoundStart(roomId, localUser!.id, userStartRound, startedAt)
-          }
+        setViewNickname(data?.nickname ?? null)
+      } else {
+        // Pick up at the first unanswered round. A past day is always view-only: show
+        // whatever scores exist, never start a timer. (The "TIME'S UP" expiry only
+        // happens live, when the clock crosses 05:00 UTC mid-dive.)
+        const subs = await fetchDiveSubs(supabase, date, localUser!.id).catch(() => null)
+        if (cancelled) return
+        if (!subs) { setLoadFailed(true); return }
+        setMyTotalScore(subs.reduce((sum, s) => sum + (s.score ?? 0), 0))
+        complete = subs.length >= ids.length || date !== getGameDate()
+        if (!complete) {
+          const answered = new Set(subs.map(s => s.round))
+          const startRound = ids.findIndex((_, i) => !answered.has(i + 1)) + 1
+          localRoundRef.current = startRound
+          setLocalRound(startRound)
+          // Resume this round's timer across a refresh: the clock keeps running, so a
+          // refresh costs only the time it took. Otherwise the round starts now.
+          const saved = loadRoundStart(date, localUser!.id)
+          const startedAt = saved?.round === startRound ? saved.startedAt : new Date().toISOString()
+          saveRoundStart(date, localUser!.id, startRound, startedAt)
           startTimer(startedAt)
         }
       }
-      // Auto-join async rooms — no lobby gate needed (also covers revealed rooms for late joiners)
-      if (r.mode === 'async' && (r.status === 'active' || r.status === 'revealed')) {
-        await supabase.from('room_members').upsert(
-          { room_id: roomId, user_id: localUser!.id },
-          { onConflict: 'room_id,user_id', ignoreDuplicates: true }
-        )
+      if (complete) {
+        isGameCompleteRef.current = true
+        setIsGameComplete(true)
       }
-      await loadMembers(supabase)
-      if (r.status === 'revealed') await loadSubmissions(supabase)
+      setPromptIds(ids)
 
-      if (cancelled) return
-
+      // Podmates' answers show up live, both between rounds and on the recap.
       channel = supabase
-        .channel(`room:${roomId}`)
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `id=eq.${roomId}` }, (payload) => {
-          const updated = payload.new as Room
-          roomRef.current = updated
-          setRoom(updated)
-          if (updated.mode === 'sync' && updated.status === 'active' && updated.current_round > localRoundRef.current && updated.round_started_at) {
-            localRoundRef.current = updated.current_round
-            setLocalRound(updated.current_round)
-            roundResultRef.current = null
-            setRoundResult(null)
-            setAnswer('')
-            answerRef.current = ''
-            submittingRef.current = false
-            setSubmitting(false)
-            startTimer(updated.round_started_at)
-          }
-          if (updated.status === 'revealed') {
-            if (timerRef.current) clearInterval(timerRef.current)
-            loadSubmissions(supabase)
-          }
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_id=eq.${roomId}` }, () => {
-          loadMembers(supabase)
-        })
-        // Refresh round leaderboard and game-complete leaderboard on new submissions
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `room_id=eq.${roomId}` }, (payload) => {
-          const newSub = payload.new as any
-          if (roundResultRef.current && newSub.round === localRoundRef.current) {
-            loadRoundLeaderboard(localRoundRef.current)
-          }
+        .channel(`dive:${date}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `prompt_date=eq.${date}` }, (payload) => {
+          const sub = payload.new as { user_id: string; round: number }
+          if (!podIdsRef.current.includes(sub.user_id)) return
+          if (roundResultRef.current && sub.round === localRoundRef.current) loadRoundLeaderboard(localRoundRef.current)
           if (isGameCompleteRef.current) loadCompletedPlayers()
         })
         .subscribe()
@@ -1055,43 +872,7 @@ function RoomGameScreen() {
       channel?.unsubscribe()
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [roomId, viewUserId, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
-
-  async function loadMembers(supabase: ReturnType<typeof createClient>) {
-    const { data } = await supabase
-      .from('room_members')
-      .select('user_id, status, users(nickname)')
-      .eq('room_id', roomId)
-    setMembers((data ?? []) as unknown as RoomMember[])
-  }
-
-  async function loadSubmissions(supabase: ReturnType<typeof createClient>) {
-    const { data } = await supabase
-      .from('submissions')
-      .select('*, users(nickname)')
-      .eq('room_id', roomId)
-      .order('round', { ascending: true })
-      .order('score', { ascending: false })
-    setSubmissions((data ?? []).map((s: any) => ({ ...s, nickname: s.users?.nickname ?? '?' })))
-  }
-
-  async function handleJoin() {
-    const supabase = createClient()
-    await supabase.from('room_members').upsert(
-      { room_id: roomId, user_id: user!.id },
-      { onConflict: 'room_id,user_id', ignoreDuplicates: true }
-    )
-    await loadMembers(supabase)
-  }
-
-  async function handleStart() {
-    const supabase = createClient()
-    const now = new Date().toISOString()
-    await supabase
-      .from('rooms')
-      .update({ status: 'active', started_at: now, round_started_at: now })
-      .eq('id', roomId)
-  }
+  }, [date, viewUserId, router, startTimer, loadCompletedPlayers, loadRoundLeaderboard])
 
   async function handleSubmit() {
     if (!answerRef.current.trim() || submittingRef.current || roundResultRef.current) return
@@ -1099,11 +880,11 @@ function RoomGameScreen() {
     setSubmitting(true)
     setNoMatchText(null)
 
-    const res = await fetch('/api/room/submit', {
+    const res = await fetch('/api/dive/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        roomId: roomId,
+        date,
         userId: user!.id,
         answer: answerRef.current.trim(),
         round: localRoundRef.current,
@@ -1164,7 +945,7 @@ function RoomGameScreen() {
       const now = new Date().toISOString()
       // Persist this round's start so a refresh mid-round resumes the running timer.
       const lu = getLocalUser()
-      if (roomRef.current?.mode === 'async' && lu) saveRoundStart(roomId, lu.id, next, now)
+      if (lu) saveRoundStart(date, lu.id, next, now)
       startTimer(now)
       setIsTransitioning(false)
       setJustEnteredRound(true)
@@ -1172,17 +953,17 @@ function RoomGameScreen() {
     }, 350)
   }
 
-  const myMembership = members.find((m) => m.user_id === user?.id)
-  const isHost = room?.host_id === user?.id
-  const totalRounds = room?.prompt_ids?.length ?? 7
-  const currentPromptId = room?.prompt_ids?.[localRound - 1] ?? null
+  const totalRounds = promptIds?.length ?? 7
+  const currentPromptId = promptIds?.[localRound - 1] ?? null
   const currentPromptText = currentPromptId ? (promptTexts[currentPromptId] ?? '') : ''
   const isLastRound = localRound >= totalRounds
 
-  if (!room) {
+  if (!promptIds) {
     return (
       <main className="min-h-screen flex items-center justify-center">
-        <p className="kp-drift tracking-widest uppercase">LOADING...</p>
+        {loadFailed
+          ? <button className="kp-btn-cyan" style={{ width: 'auto' }} onClick={() => window.location.reload()}>COULDN&apos;T LOAD YOUR DIVE — RETRY</button>
+          : <p className="kp-drift tracking-widest uppercase">LOADING...</p>}
       </main>
     )
   }
@@ -1204,51 +985,8 @@ function RoomGameScreen() {
     )
   }
 
-  // ── LOBBY ──────────────────────────────────────────────────────────────────
-  if (room.status === 'lobby') {
-    return (
-      <main className="min-h-screen p-6 max-w-md mx-auto flex flex-col">
-        <div className="mb-8">
-          <h1 className="kp-cyan text-4xl tracking-widest uppercase"
-            style={{ textShadow: '0 0 20px #4de3ff4d' }}>
-            LOBBY
-          </h1>
-          <p className="kp-drift tracking-wider uppercase text-lg mt-1">
-            {room.mode} · {totalRounds} PROMPTS · {ROUND_SECONDS}S EACH
-          </p>
-        </div>
-
-        <div className="kp-panel p-5 mb-6">
-          <p className="kp-drift uppercase tracking-widest text-base mb-4">PLAYERS</p>
-          <div className="flex flex-col gap-3">
-            {members.map((m) => (
-              <div key={m.user_id} className="flex items-center gap-3">
-                <div style={{ width: '8px', height: '8px', background: '#4de3ff', boxShadow: '0 0 6px #4de3ff' }} />
-                <span className="uppercase tracking-wider text-xl">{m.users.nickname}</span>
-                {m.user_id === room.host_id && (
-                  <span className="kp-drift text-base">HOST</span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3">
-          {!myMembership && (
-            <button className="kp-btn-cyan" onClick={handleJoin}>JOIN ROOM</button>
-          )}
-          {isHost && (
-            <button className="kp-btn-pink" onClick={handleStart}>START GAME</button>
-          )}
-        </div>
-      </main>
-    )
-  }
-
-  // ── ASYNC POST-GAME ────────────────────────────────────────────────────────
-  // Must be checked before the revealed fallthrough — a late joiner finishing a
-  // revealed room would otherwise land on the sync results screen.
-  if (room.mode === 'async' && isGameComplete) {
+  // ── RECAP ──────────────────────────────────────────────────────────────────
+  if (isGameComplete) {
       return (
         <main className="min-h-screen p-6 w-full max-w-md mx-auto">
           <button
@@ -1275,7 +1013,7 @@ function RoomGameScreen() {
           </div>
 
           {/* Krillion only has the curve for the current day */}
-          {postgameData.length > 0 && room.prompt_date === getGameDate() && (
+          {postgameData.length > 0 && date === getGameDate() && (
             <ScoreCurve
               score={myTotalScore}
               label={isViewingOther ? (viewNickname ?? '').slice(0, 10).toUpperCase() : 'YOU'}
@@ -1378,381 +1116,286 @@ function RoomGameScreen() {
   }
 
   // ── ACTIVE GAME ────────────────────────────────────────────────────────────
-  if (room.status === 'active' || (room.mode === 'async' && !isGameComplete)) {
-    const alreadySubmitted = !!roundResult
-    const roundScore = alreadySubmitted && roundResult.matched ? (roundResult.score ?? 0) : 0
-    const tierPts = TIER_POINTS[roundScore] ?? roundScore
-    const tierLabel = (TIER_LABELS[roundScore] ?? '').toUpperCase()
-    const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
-    const tierFlavor = TIER_FLAVOR[tierPts] ?? ''
-    const currentDepthM = myTotalScore * 10
+  const alreadySubmitted = !!roundResult
+  const roundScore = alreadySubmitted && roundResult.matched ? (roundResult.score ?? 0) : 0
+  const tierPts = TIER_POINTS[roundScore] ?? roundScore
+  const tierLabel = (TIER_LABELS[roundScore] ?? '').toUpperCase()
+  const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
+  const tierFlavor = TIER_FLAVOR[tierPts] ?? ''
+  const currentDepthM = myTotalScore * 10
 
-    return (
-      <main
-        className={`flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`}
-        style={{ padding: 0, minHeight: '100dvh', position: 'relative' }}
-      >
-        {/* Ocean gradient background */}
-        <div style={{
-          position: 'fixed', inset: 0,
-          background: 'linear-gradient(to bottom, #0a1f3c 0%, #060e1f 55%, #050a14 100%)',
-          zIndex: 0, pointerEvents: 'none',
-        }} />
+  return (
+    <main
+      className={`flex flex-col max-w-md mx-auto${isTransitioning ? ' kp-dive-out' : justEnteredRound ? ' kp-dive-in' : ''}`}
+      style={{ padding: 0, minHeight: '100dvh', position: 'relative' }}
+    >
+      {/* Ocean gradient background */}
+      <div style={{
+        position: 'fixed', inset: 0,
+        background: 'linear-gradient(to bottom, #0a1f3c 0%, #060e1f 55%, #050a14 100%)',
+        zIndex: 0, pointerEvents: 'none',
+      }} />
 
-        {/* HUD: DEPTH | dots + label | SCORE */}
-        <div style={{
-          position: 'sticky', top: 0, zIndex: 10,
-          display: 'grid', gridTemplateColumns: '1fr auto 1fr',
-          alignItems: 'center', gap: '8px',
-          padding: '8px 14px 6px',
-          background: '#050a14cc',
-          backdropFilter: 'blur(8px)',
-          borderBottom: '1px solid #1b3050',
-          boxShadow: '0 2px 12px #000c',
-        }}>
-          <div style={{ lineHeight: 1 }}>
-            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>DEPTH</div>
-            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#4de3ff', textShadow: '0 0 10px #4de3ff50', lineHeight: 1 }}>
-              {currentDepthM.toLocaleString()}m
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
-            <RoundDots total={totalRounds} current={localRound} />
-            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
-              PROMPT {localRound} OF {totalRounds}
-            </div>
-          </div>
-          <div style={{ lineHeight: 1, textAlign: 'right' }}>
-            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>SCORE</div>
-            <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#ff5d8f', textShadow: '0 0 10px #ff5d8f50', lineHeight: 1 }}>
-              {myTotalScore}
-            </div>
+      {/* HUD: DEPTH | dots + label | SCORE */}
+      <div style={{
+        position: 'sticky', top: 0, zIndex: 10,
+        display: 'grid', gridTemplateColumns: '1fr auto 1fr',
+        alignItems: 'center', gap: '8px',
+        padding: '8px 14px 6px',
+        background: '#050a14cc',
+        backdropFilter: 'blur(8px)',
+        borderBottom: '1px solid #1b3050',
+        boxShadow: '0 2px 12px #000c',
+      }}>
+        <div style={{ lineHeight: 1 }}>
+          <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>DEPTH</div>
+          <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#4de3ff', textShadow: '0 0 10px #4de3ff50', lineHeight: 1 }}>
+            {currentDepthM.toLocaleString()}m
           </div>
         </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+          <RoundDots total={totalRounds} current={localRound} />
+          <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>
+            PROMPT {localRound} OF {totalRounds}
+          </div>
+        </div>
+        <div style={{ lineHeight: 1, textAlign: 'right' }}>
+          <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '11px', color: '#7d93b8', letterSpacing: '0.14em', textTransform: 'uppercase' }}>SCORE</div>
+          <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '28px', color: '#ff5d8f', textShadow: '0 0 10px #ff5d8f50', lineHeight: 1 }}>
+            {myTotalScore}
+          </div>
+        </div>
+      </div>
 
-        {/* Content area: prompt/result card + depth ruler */}
-        <div style={{ flex: 1, zIndex: 1, position: 'relative', display: 'flex', alignItems: 'flex-start', padding: '16px 0 16px 16px' }}>
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, paddingRight: '8px' }}>
-            {!alreadySubmitted ? (
-              <>
-              {currentPromptText ? (
-                <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 2px #1b3050, 0 8px 40px #000c', padding: '18px 18px 14px' }}>
-                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>
-                    PROMPT {localRound} OF {totalRounds}
+      {/* Content area: prompt/result card + depth ruler */}
+      <div style={{ flex: 1, zIndex: 1, position: 'relative', display: 'flex', alignItems: 'flex-start', padding: '16px 0 16px 16px' }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0, paddingRight: '8px' }}>
+          {!alreadySubmitted ? (
+            <>
+            {currentPromptText ? (
+              <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 2px #1b3050, 0 8px 40px #000c', padding: '18px 18px 14px' }}>
+                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: '10px' }}>
+                  PROMPT {localRound} OF {totalRounds}
+                </div>
+                <h2 style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: 'clamp(26px, 6.5vw, 36px)', color: '#e8f1ff', lineHeight: 1.2, letterSpacing: '0.03em', textTransform: 'uppercase', marginBottom: '12px' }}>
+                  {currentPromptText}
+                </h2>
+                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                  ▼ rarer answers sink deeper ▼
+                </div>
+              </div>
+            ) : (
+              <div style={{ height: '100px', background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }} />
+            )
+            }
+            {/* Answer zone — timer + input kept directly under the prompt so */}
+            {/* prompt, timer and input stay visible together, keyboard up or down. */}
+            {fuzzyPending ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
+                DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  style={{ flex: 1, fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', letterSpacing: '0.08em', textTransform: 'uppercase', background: 'transparent', border: '2px solid #ff5d8f', color: '#ff5d8f', cursor: 'pointer', padding: '10px' }}
+                  onClick={() => { setFuzzyPending(null); setSubmitting(false); submittingRef.current = false }}
+                >
+                  NO, RETRY
+                </button>
+                <button
+                  className="kp-btn-cyan"
+                  style={{ flex: 1 }}
+                  autoFocus
+                  onClick={async () => {
+                    const corrected = fuzzyPending.matchedAnswer
+                    setFuzzyPending(null)
+                    submittingRef.current = true
+                    setSubmitting(true)
+                    try {
+                      const res = await fetch('/api/dive/submit', {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify({
+                          date,
+                          userId: user!.id,
+                          answer: corrected,
+                          round: localRoundRef.current,
+                          timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
+                        }),
+                      })
+                      const data = await res.json()
+                      if (data.matched) {
+                        if (timerRef.current) clearInterval(timerRef.current)
+                        const prevDepth = myTotalScore * 10
+                        roundResultRef.current = data
+                        setRoundResult(data)
+                        setMyTotalScore((prev) => prev + (data.score ?? 0))
+                        setDescentFromDepth(prevDepth)
+                        setDescentPhase('animating')
+                        loadRoundLeaderboard(localRoundRef.current)
+                      } else {
+                        setDescentPhase('done')
+                      }
+                    } finally {
+                      setSubmitting(false)
+                      submittingRef.current = false
+                    }
+                  }}
+                >
+                  YES
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {noMatchText && (
+                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
+                  NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+                <input
+                  ref={inputRef}
+                  className="kp-input"
+                  placeholder="type one answer..."
+                  value={answer}
+                  onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value; if (noMatchText) setNoMatchText(null) }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                  disabled={submitting}
+                  autoFocus
+                  style={{ flex: 1, width: 'auto', margin: 0, fontSize: '20px', padding: '8px 12px 6px' }}
+                />
+                <button
+                  className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
+                  onClick={handleSubmit}
+                  disabled={!answer.trim() || submitting}
+                  style={{ width: 'auto', flexShrink: 0, padding: '8px 18px 6px', fontSize: '20px' }}
+                >
+                  {submitting ? '...' : 'DIVE'}
+                </button>
+              </div>
+            </div>
+          )
+            }
+            </>
+          ) : (
+            <>
+              {roundResult.matched ? (
+                <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '12px 14px 10px', textAlign: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
+                    <TierBadge score={roundScore} size={1.25} iconOnly />
                   </div>
-                  <h2 style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: 'clamp(26px, 6.5vw, 36px)', color: '#e8f1ff', lineHeight: 1.2, letterSpacing: '0.03em', textTransform: 'uppercase', marginBottom: '12px' }}>
-                    {currentPromptText}
-                  </h2>
-                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                    ▼ rarer answers sink deeper ▼
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '30px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '4px' }}>
+                    {tierLabel}
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '4px' }}>
+                    "{roundResult.matchedAnswer}"
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    +{tierPts} PTS · sink {tierPts * 10}m
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                    {tierFlavor}
                   </div>
                 </div>
               ) : (
-                <div style={{ height: '100px', background: '#0b1526', boxShadow: '0 0 0 1px #1b3050' }} />
-              )
-              }
-              {/* Answer zone — timer + input kept directly under the prompt so */}
-              {/* prompt, timer and input stay visible together, keyboard up or down. */}
-              {fuzzyPending ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
-                  DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    style={{ flex: 1, fontFamily: 'var(--font-vt323), monospace', fontSize: '22px', letterSpacing: '0.08em', textTransform: 'uppercase', background: 'transparent', border: '2px solid #ff5d8f', color: '#ff5d8f', cursor: 'pointer', padding: '10px' }}
-                    onClick={() => { setFuzzyPending(null); setSubmitting(false); submittingRef.current = false }}
-                  >
-                    NO, RETRY
-                  </button>
-                  <button
-                    className="kp-btn-cyan"
-                    style={{ flex: 1 }}
-                    autoFocus
-                    onClick={async () => {
-                      const corrected = fuzzyPending.matchedAnswer
-                      setFuzzyPending(null)
-                      submittingRef.current = true
-                      setSubmitting(true)
-                      try {
-                        const res = await fetch('/api/room/submit', {
-                          method: 'POST',
-                          headers: { 'content-type': 'application/json' },
-                          body: JSON.stringify({
-                            roomId: roomId,
-                            userId: user!.id,
-                            answer: corrected,
-                            round: localRoundRef.current,
-                            timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
-                          }),
-                        })
-                        const data = await res.json()
-                        if (data.matched) {
-                          if (timerRef.current) clearInterval(timerRef.current)
-                          const prevDepth = myTotalScore * 10
-                          roundResultRef.current = data
-                          setRoundResult(data)
-                          setMyTotalScore((prev) => prev + (data.score ?? 0))
-                          setDescentFromDepth(prevDepth)
-                          setDescentPhase('animating')
-                          loadRoundLeaderboard(localRoundRef.current)
-                        } else {
-                          setDescentPhase('done')
-                        }
-                      } finally {
-                        setSubmitting(false)
-                        submittingRef.current = false
-                      }
-                    }}
-                  >
-                    YES
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {noMatchText && (
-                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
-                    NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '12px 14px', textAlign: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
+                    <TierBadge score={0} size={1.25} iconOnly />
                   </div>
-                )}
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
-                  <input
-                    ref={inputRef}
-                    className="kp-input"
-                    placeholder="type one answer..."
-                    value={answer}
-                    onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value; if (noMatchText) setNoMatchText(null) }}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                    disabled={submitting}
-                    autoFocus
-                    style={{ flex: 1, width: 'auto', margin: 0, fontSize: '20px', padding: '8px 12px 6px' }}
-                  />
-                  <button
-                    className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
-                    onClick={handleSubmit}
-                    disabled={!answer.trim() || submitting}
-                    style={{ width: 'auto', flexShrink: 0, padding: '8px 18px 6px', fontSize: '20px' }}
-                  >
-                    {submitting ? '...' : 'DIVE'}
-                  </button>
-                </div>
-              </div>
-            )
-              }
-              </>
-            ) : (
-              <>
-                {roundResult.matched ? (
-                  <div style={{ background: '#0b1526e8', boxShadow: `0 0 0 2px ${tierColor}50, 0 8px 40px #000c`, padding: '12px 14px 10px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
-                      <TierBadge score={roundScore} size={1.25} iconOnly />
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '30px', color: tierColor, textShadow: `0 0 24px ${tierColor}70`, letterSpacing: '0.08em', lineHeight: 1, marginBottom: '4px' }}>
-                      {tierLabel}
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '18px', color: '#e8f1ff', letterSpacing: '0.03em', marginBottom: '4px' }}>
-                      "{roundResult.matchedAnswer}"
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: tierColor, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
-                      +{tierPts} PTS · sink {tierPts * 10}m
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#7d93b8', letterSpacing: '0.04em' }}>
-                      {tierFlavor}
-                    </div>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '24px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
                   </div>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                    +0 No Answer
+                  </div>
+                </div>
+              )}
+
+              {/* DESCEND lives here — directly under the result box and above the */}
+              {/* THIS STAGE answers — so it's always visible no matter how many */}
+              {/* group members have already played. */}
+              {descentPhase === 'done' && (
+                !isLastRound ? (
+                  <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
+                    ▼ DESCEND ▼
+                  </button>
                 ) : (
-                  <div style={{ background: '#0b1526e8', boxShadow: '0 0 0 1px #1b3050, 0 8px 40px #000c', padding: '12px 14px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
-                      <TierBadge score={0} size={1.25} iconOnly />
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '24px', color: '#7d93b8', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '4px' }}>
-                      {!answer.trim() ? "TIME'S UP" : 'NO MATCH'}
-                    </div>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#7d93b8', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                      +0 No Answer
-                    </div>
+                  <div style={{ textAlign: 'center', padding: '8px 0' }}>
+                    <p className="kp-drift uppercase tracking-wider text-lg">
+                      LOADING RESULTS...
+                    </p>
                   </div>
-                )}
+                )
+              )}
 
-                {/* DESCEND lives here — directly under the result box and above the */}
-                {/* THIS STAGE answers — so it's always visible no matter how many */}
-                {/* group members have already played. */}
-                {descentPhase === 'done' && (
-                  !isLastRound ? (
-                    <button className="kp-btn-cyan" autoFocus onClick={handleNext}>
-                      ▼ DESCEND ▼
-                    </button>
-                  ) : (
-                    <div style={{ textAlign: 'center', padding: '8px 0' }}>
-                      <p className="kp-drift uppercase tracking-wider text-lg">
-                        {room.mode === 'sync' ? 'WAITING FOR OTHERS...' : 'LOADING RESULTS...'}
-                      </p>
-                    </div>
-                  )
-                )}
-
-                {roundLeaderboard.length > 0 && (
-                  <div style={{ background: '#080f1e', boxShadow: '0 0 0 1px #1b3050' }}>
-                    <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
-                      THIS STAGE
-                    </div>
-                    {[...roundLeaderboard]
-                      .sort((a, b) => {
-                        const aMe = a.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        const bMe = b.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        return aMe ? -1 : bMe ? 1 : 0
-                      })
-                      .map((entry, i) => {
-                        const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
-                        const isMe = entry.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
-                        return (
-                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none', background: isMe ? '#0d2234' : 'transparent' }}>
-                            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
-                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: isMe ? '#4de3ff' : '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
-                              <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
-                            </div>
-                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
-                              {entry.score != null ? `+${entry.score}` : '—'}
-                            </span>
+              {roundLeaderboard.length > 0 && (
+                <div style={{ background: '#080f1e', boxShadow: '0 0 0 1px #1b3050' }}>
+                  <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '12px', color: '#7d93b8', letterSpacing: '0.12em', textTransform: 'uppercase', padding: '6px 12px 4px', borderBottom: '1px solid #1b3050' }}>
+                    THIS STAGE
+                  </div>
+                  {[...roundLeaderboard]
+                    .sort((a, b) => {
+                      const aMe = a.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                      const bMe = b.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                      return aMe ? -1 : bMe ? 1 : 0
+                    })
+                    .map((entry, i) => {
+                      const ec = entry.score != null ? (TIER_COLORS[entry.score] ?? '#7d93b8') : '#1b3050'
+                      const isMe = entry.nickname.toLowerCase() === (user?.nickname ?? '').toLowerCase()
+                      return (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 12px 4px', borderBottom: i < roundLeaderboard.length - 1 ? '1px solid #1b3050' : 'none', background: isMe ? '#0d2234' : 'transparent' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', minWidth: 0 }}>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: isMe ? '#4de3ff' : '#7d93b8', flexShrink: 0 }}>{entry.nickname.toUpperCase()}</span>
+                            <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', color: '#e8f1ff', letterSpacing: '0.03em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.answer.toUpperCase()}</span>
                           </div>
-                        )
-                      })}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          <DepthRuler depthM={currentDepthM} maxDepthM={5000} memberDepths={memberDepths} />
+                          <span style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '17px', color: ec, textShadow: entry.score != null ? `0 0 8px ${ec}60` : 'none', flexShrink: 0, marginLeft: '8px' }}>
+                            {entry.score != null ? `+${entry.score}` : '—'}
+                          </span>
+                        </div>
+                      )
+                    })}
+                </div>
+              )}
+            </>
+          )}
         </div>
 
-        {/* Descent animation overlay */}
-        {descentPhase === 'animating' && roundResult?.matched && (
-          <DescentScreen
-            fromDepth={descentFromDepth}
-            toDepth={myTotalScore * 10}
-            tierColor={tierColor}
-            tierScore={roundScore}
-            onComplete={() => setDescentPhase('done')}
-          />
-        )}
-
-      </main>
-    )
-  }
-
-  // ── REVEALED (sync mode full results) ─────────────────────────────────────
-  const rounds = Array.from({ length: totalRounds }, (_, i) => i + 1)
-  const userTotals: Record<string, { nickname: string; total: number }> = {}
-  submissions.forEach((s) => {
-    if (!userTotals[s.user_id]) userTotals[s.user_id] = { nickname: s.nickname, total: 0 }
-    userTotals[s.user_id].total += TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
-  })
-  const leaderboard = Object.entries(userTotals).sort(([, a], [, b]) => b.total - a.total)
-
-  return (
-    <main className="min-h-screen p-6 w-full max-w-md mx-auto">
-      <div className="mb-8">
-        <h1 className="kp-pink text-5xl tracking-widest uppercase"
-          style={{ textShadow: '0 0 20px #ff5d8f4d' }}>
-          RESULTS
-        </h1>
+        <DepthRuler depthM={currentDepthM} maxDepthM={5000} memberDepths={memberDepths} />
       </div>
 
-      <div className="flex flex-col gap-2 mb-10">
-        {leaderboard.map(([uid, { nickname, total }], i) => (
-          <div
-            key={uid}
-            className="flex items-center justify-between px-4 py-3"
-            style={{
-              background: '#101d33',
-              boxShadow: uid === user?.id
-                ? '0 0 0 1px #4de3ff60, inset 0 0 10px #4de3ff10'
-                : '0 0 0 1px #1b3050',
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <span className="kp-drift text-xl" style={{ minWidth: '20px' }}>{i + 1}</span>
-              <span className="uppercase tracking-wider text-xl">{nickname}</span>
-            </div>
-            <span className="kp-pink text-2xl">{total} PTS</span>
-          </div>
-        ))}
-      </div>
+      {/* Descent animation overlay */}
+      {descentPhase === 'animating' && roundResult?.matched && (
+        <DescentScreen
+          fromDepth={descentFromDepth}
+          toDepth={myTotalScore * 10}
+          tierColor={tierColor}
+          tierScore={roundScore}
+          onComplete={() => setDescentPhase('done')}
+        />
+      )}
 
-      {rounds.map((r) => {
-        const promptId = room.prompt_ids?.[r - 1]
-        const promptText = promptId ? promptTexts[promptId] : ''
-        const roundSubs = submissions
-          .filter((s) => (s as any).round === r)
-          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-        return (
-          <div key={r} className="mb-6">
-            <p className="kp-drift uppercase tracking-widest text-base mb-1">PROMPT {r}</p>
-            <p className="uppercase tracking-wider text-lg mb-3" style={{ color: '#7d93b8' }}>
-              {promptText}
-            </p>
-            <div className="flex flex-col gap-1">
-              {roundSubs.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex justify-between items-center px-3 py-2"
-                  style={{
-                    background: '#0b1526',
-                    boxShadow: s.user_id === user?.id
-                      ? '0 0 0 1px #4de3ff40'
-                      : '0 0 0 1px #1b3050',
-                  }}
-                >
-                  <div>
-                    <span className="uppercase tracking-wider text-lg mr-3">{s.nickname}</span>
-                    <span className="kp-drift text-lg">
-                      {s.matched_answer ? s.matched_answer.toUpperCase() : `(${s.raw_answer})`}
-                    </span>
-                  </div>
-                  {s.score ? (
-                    <TierBadge score={s.score} size={0.75} />
-                  ) : (
-                    <span className="kp-drift text-lg" style={{ whiteSpace: 'nowrap', textTransform: 'uppercase' }}>+0 No Answer</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )
-      })}
-
-      <button
-        className="kp-btn-cyan"
-        onClick={() => groupCode ? router.push(`/group/${groupCode}`) : router.back()}
-        style={{ marginTop: '16px' }}
-      >
-        BACK TO GROUP
-      </button>
     </main>
   )
 }
 
-// Key the screen by room + viewed player so switching which dive you're viewing
-// (same room, only ?view changes) fully remounts with fresh state. Without this,
-// the mounted component could keep showing the previously-viewed player's dive
-// until a manual refresh (notably on iOS).
-function RoomGameScreenKeyed() {
-  const { roomId } = useParams<{ roomId: string }>()
-  const view = useSearchParams().get('view') ?? ''
-  return <RoomGameScreen key={`${roomId}:${view}`} />
+// Key the screen by day + player so switching which dive you're viewing fully
+// remounts with fresh state instead of briefly showing the previous one.
+function DiveScreenKeyed() {
+  const { date } = useParams<{ date: string }>()
+  const player = useSearchParams().get('player') ?? ''
+  return <DiveScreen key={`${date}:${player}`} />
 }
 
-export default function RoomGamePage() {
+export default function DivePage() {
   return (
     <Suspense fallback={
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
       </main>
     }>
-      <RoomGameScreenKeyed />
+      <DiveScreenKeyed />
     </Suspense>
   )
 }

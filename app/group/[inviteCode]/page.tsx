@@ -3,8 +3,8 @@
 /**
  * Group Detail screen — one group's home page.
  * Route: /group/[inviteCode]  (this URL is the shareable invite link)
- * Shows TODAY'S GAME results, the member list, and the button to start or
- * continue today's room for this group.
+ * Shows TODAY'S GAME results, the member list, and the button to start
+ * today's dive. Dives belong to players, so this is a view of its members' dives.
  */
 
 import { Suspense } from 'react'
@@ -13,7 +13,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
-import type { Group, Room } from '@/lib/types'
+import type { Group } from '@/lib/types'
 import { TIER_POINTS, TIER_LABELS } from '@/lib/types'
 import KrillLogo from '@/components/KrillLogo'
 
@@ -21,7 +21,6 @@ type TodayPlayer = {
   nickname: string
   userId: string
   total: number
-  roomId: string | null
   rounds: { promptText: string; answer: string | null; score: number | null }[]
 }
 
@@ -47,7 +46,7 @@ function GameRecapTable({
   players: TodayPlayer[]
   members: { nickname: string }[]
   currentNickname: string | undefined
-  onOpenRow: (roomId: string, userId: string) => void
+  onOpenRow: (userId: string) => void
   fallbackRounds?: number
 }) {
   // Rows = players sorted by total desc, then non-players; cols = prompts
@@ -56,7 +55,7 @@ function GameRecapTable({
     ...players.map(p => ({ ...p, played: true as const })),
     ...members
       .filter(m => !playedSet.has(m.nickname.toLowerCase()))
-      .map(m => ({ nickname: m.nickname, userId: '', total: 0, roomId: null as string | null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
+      .map(m => ({ nickname: m.nickname, userId: '', total: 0, rounds: [] as TodayPlayer['rounds'], played: false as const })),
   ]
   // Prefer the played rows' round count; fall back to the day's prompt count so
   // the columns still render when no group member dived that day.
@@ -98,7 +97,7 @@ function GameRecapTable({
               const isMe = row.nickname === currentNickname
               const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
               const nameColor = isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8')
-              const onOpen = row.played && row.roomId ? () => onOpenRow(row.roomId!, row.userId) : undefined
+              const onOpen = row.played ? () => onOpenRow(row.userId) : undefined
               return (
                 <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
                   {/* mobile: merged "[score] name" */}
@@ -157,17 +156,38 @@ function GameRecapTable({
   )
 }
 
+// The members' dives for one day, best first.
+async function fetchDay(date: string, memberIds: string[]): Promise<{ numRounds: number; players: TodayPlayer[] }> {
+  const supabase = createClient()
+  const [{ data: prompts }, { data: subs }] = await Promise.all([
+    supabase.from('prompts').select('prompt_text').eq('prompt_date', date).order('krillion_prompt_id'),
+    supabase
+      .from('submissions')
+      .select('user_id, round, matched_answer, raw_answer, score, users(nickname)')
+      .eq('prompt_date', date)
+      .in('user_id', memberIds),
+  ])
+  const rounds = (prompts ?? []).map(p => ({ promptText: p.prompt_text as string, answer: null, score: null }))
+
+  const players: Record<string, TodayPlayer> = {}
+  for (const s of (subs ?? []) as any[]) {
+    const p = (players[s.user_id] ??= { nickname: s.users?.nickname ?? '?', userId: s.user_id, total: 0, rounds: [...rounds] })
+    p.total += s.score ?? 0
+    p.rounds[s.round - 1] = { ...p.rounds[s.round - 1], answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null }
+  }
+  return { numRounds: rounds.length, players: Object.values(players).sort((a, b) => b.total - a.total) }
+}
+
+const MAX_PAST_GAMES = 10
+
 function GroupDetailScreen() {
   const { inviteCode } = useParams<{ inviteCode: string }>()
   const router = useRouter()
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<{ nickname: string }[]>([])
-  const [rooms, setRooms] = useState<Room[]>([])
-  const [leaderboard, setLeaderboard] = useState<{ nickname: string; total: number; games: number }[]>([])
+  const [pastDates, setPastDates] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
-  const [creating, setCreating] = useState(false)
-  const [todayPromptId, setTodayPromptId] = useState<string | null>(null)
-  const [todayRoom, setTodayRoom] = useState<Room | null>(null)
+  const [hasPromptsToday, setHasPromptsToday] = useState(false)
   const [hasPlayedToday, setHasPlayedToday] = useState(false)
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
   const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
@@ -198,7 +218,6 @@ function GroupDetailScreen() {
     if (!g) { router.push('/'); return }
     setGroup(g)
 
-    // Need user_id for cross-group submission lookup
     const { data: memberRows } = await supabase
       .from('group_members')
       .select('user_id, users(nickname)')
@@ -215,306 +234,50 @@ function GroupDetailScreen() {
     }))
     setMemberUserIds(memberUserIds)
 
-    const { data: roomRows } = await supabase
-      .from('rooms')
-      .select()
-      .eq('group_id', g.id)
-      .order('created_at', { ascending: false })
-      .limit(10)
-
-    setRooms(roomRows ?? [])
-
     const gameDate = getGameDate()
+    const [today, { data: dives }] = await Promise.all([
+      fetchDay(gameDate, memberUserIds),
+      supabase
+        .from('dives')
+        .select('user_id, prompt_date, total, rounds')
+        .in('user_id', memberUserIds)
+        .order('prompt_date', { ascending: false }),
+    ])
 
-    // Today's revealed rooms across all groups (cross-group: member may have played from a different group's room)
-    if (memberUserIds.length > 0) {
-      const { data: todayRevealedRooms } = await supabase
-        .from('rooms')
-        .select('id')
-        .eq('prompt_date', gameDate)
-        .eq('status', 'revealed')
+    setHasPromptsToday(today.numRounds > 0)
+    setTodayPlayers(today.players)
+    // Any answer at all means today's dive is used up, even if some rounds timed out.
+    setHasPlayedToday(today.players.some(p => p.userId === user?.id))
 
-      const todayRevealedIds = (todayRevealedRooms ?? []).map((r: any) => r.id as string)
-
-      if (todayRevealedIds.length > 0) {
-        const { data: subs } = await supabase
-          .from('submissions')
-          .select('user_id, score, room_id, users(nickname)')
-          .in('user_id', memberUserIds)
-          .in('room_id', todayRevealedIds)
-
-        const totals: Record<string, { nickname: string; total: number; games: Set<string> }> = {}
-        ;(subs ?? []).forEach((s: any) => {
-          const uid = s.user_id
-          const pts = TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0)
-          if (!totals[uid]) totals[uid] = { nickname: s.users?.nickname ?? '?', total: 0, games: new Set() }
-          totals[uid].total += pts
-          totals[uid].games.add(s.room_id ?? '')
-        })
-        setLeaderboard(
-          Object.values(totals)
-            .map(({ nickname, total, games }) => ({ nickname, total, games: games.size }))
-            .sort((a, b) => b.total - a.total)
-        )
-      }
-
-      // Lifetime logbook
-      const { data: allRevealedRooms } = await supabase
-        .from('rooms')
-        .select('id, prompt_date')
-        .eq('status', 'revealed')
-
-      const allRevealedRoomIds = (allRevealedRooms ?? []).map((r: any) => r.id as string)
-      const roomDateMap: Record<string, string> = {}
-      for (const r of (allRevealedRooms ?? []) as any[]) {
-        roomDateMap[r.id] = r.prompt_date
-      }
-
-      if (allRevealedRoomIds.length > 0) {
-        const { data: lifetimeSubs } = await supabase
-          .from('submissions')
-          .select('user_id, score, room_id, round')
-          .in('user_id', memberUserIds)
-          .in('room_id', allRevealedRoomIds)
-
-        const nicknameMap: Record<string, string> = {}
-        for (const r of (memberRows ?? []) as any[]) {
-          nicknameMap[r.user_id] = r.users?.nickname ?? '?'
-        }
-
-        const userDateTotals: Record<string, Record<string, number>> = {}
-        // Count each round once per user per date. A member who dived in more than
-        // one group's room on a day has rows in several rooms; summing them all
-        // inflated daily totals (and averages) past the 7-round ceiling.
-        const seenRounds: Record<string, Set<number>> = {}
-        for (const s of (lifetimeSubs ?? []) as any[]) {
-          const uid = s.user_id
-          const date = roomDateMap[s.room_id]
-          if (!date) continue
-          const key = `${uid}|${date}`
-          if (!seenRounds[key]) seenRounds[key] = new Set()
-          if (seenRounds[key].has(s.round)) continue
-          seenRounds[key].add(s.round)
-          if (!userDateTotals[uid]) userDateTotals[uid] = {}
-          userDateTotals[uid][date] = (userDateTotals[uid][date] ?? 0) + (TIER_POINTS[s.score ?? 0] ?? (s.score ?? 0))
-        }
-
-        setLogbook(
-          Object.entries(userDateTotals).map(([uid, dateTotals]) => {
-            const dives = Object.keys(dateTotals).length
-            const total = Object.values(dateTotals).reduce((a, b) => a + b, 0)
-            return {
-              nickname: nicknameMap[uid] ?? '?',
-              dives,
-              avgScore: dives > 0 ? Math.round((total / dives) * 10) / 10 : 0,
-            }
-          }).sort((a, b) => b.avgScore - a.avgScore)
-        )
-      }
-    }
-
-    // Today's prompts (canonical — same for everyone)
-    const { data: todayPrompts } = await supabase
-      .from('prompts')
-      .select('id, prompt_text, krillion_prompt_id')
-      .eq('prompt_date', gameDate)
-      .order('krillion_prompt_id')
-
-    const promptIds = (todayPrompts ?? []).map((p: any) => p.id as string)
-    setTodayPromptId(promptIds[0] ?? null)
-
-    // This group's room for today (used for navigation)
-    const foundTodayRoom = (roomRows ?? []).find((r: Room) => r.prompt_date === gameDate) ?? null
-    setTodayRoom(foundTodayRoom)
-
-    if (promptIds.length === 0 || memberUserIds.length === 0 || !user) {
-      setLoading(false)
-      return
-    }
-
-    // All rooms across all groups that used today's prompts
-    const { data: allTodayRooms } = await supabase
-      .from('rooms')
-      .select('id')
-      .eq('prompt_date', gameDate)
-
-    const allTodayRoomIds = (allTodayRooms ?? []).map((r: any) => r.id as string)
-
-    if (allTodayRoomIds.length === 0) {
-      setLoading(false)
-      return
-    }
-
-    // Submissions from any today room, filtered to this group's members
-    const { data: subs } = await supabase
-      .from('submissions')
-      .select('user_id, round, matched_answer, raw_answer, score, room_id, users(nickname)')
-      .in('room_id', allTodayRoomIds)
-      .in('user_id', memberUserIds)
-
-    const subsArr = (subs ?? []) as any[]
-    const totalRounds = promptIds.length
-
-    // "Played today" = participated in today's dive at all. A dive where the player
-    // timed out one or more rounds (including the LAST round) leaves fewer than
-    // totalRounds submission rows and may have no row for the final round — so
-    // counting rows or requiring the last round wrongly shows BEGIN DESCENT for
-    // someone who already used their daily dive. This matches how todayPlayers
-    // (the TODAY'S GAME rows) is built: anyone with a submission is a player.
-    const userSubs = subsArr.filter((s) => s.user_id === user.id)
-    setHasPlayedToday(userSubs.length > 0)
-
-    const promptMap: Record<string, string> = {}
-    for (const p of (todayPrompts ?? []) as any[]) {
-      promptMap[p.id] = p.prompt_text ?? ''
-    }
-
-    const byUser: Record<string, { nickname: string; userId: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
-    for (const s of subsArr) {
-      const uid = s.user_id
-      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
-      // Keep first submission per round. A user who dived in more than one group's
-      // room has rows in multiple rooms for this date; we must never count a round
-      // twice (that produced impossible totals like 770 from 2×7 rounds).
-      if (!byUser[uid].subsByRound[s.round]) {
-        byUser[uid].subsByRound[s.round] = {
-          answer: s.matched_answer ?? s.raw_answer ?? null,
-          score: s.score ?? null,
-        }
-      }
-    }
-    // Daily total = one score per round, so it can never exceed the 7-round ceiling
-    // even when a member dived in two groups' rooms the same day.
-    for (const u of Object.values(byUser)) {
-      u.total = Object.values(u.subsByRound).reduce((t, r) => t + (r.score ?? 0), 0)
-    }
-
-    setTodayPlayers(
-      Object.values(byUser)
-        .sort((a, b) => b.total - a.total)
-        .map(({ nickname, userId, total, roomId, subsByRound }) => ({
-          nickname,
-          userId,
-          total,
-          roomId,
-          rounds: promptIds.map((pid: string, idx: number) => {
-            const roundNum = idx + 1
-            const sub = subsByRound[roundNum]
-            return {
-              promptText: promptMap[pid] ?? `ROUND ${roundNum}`,
-              answer: sub?.answer ?? null,
-              score: sub?.score ?? null,
-            }
-          }),
-        }))
+    // Lifetime logbook. A dive still in progress would drag its player's average down.
+    const finished = (dives ?? []).filter(d => d.prompt_date < gameDate || d.rounds >= today.numRounds)
+    setLogbook(
+      (memberRows ?? []).flatMap((r: any) => {
+        const totals = finished.filter(d => d.user_id === r.user_id).map(d => d.total as number)
+        if (totals.length === 0) return []
+        const avg = totals.reduce((a, b) => a + b, 0) / totals.length
+        return [{ nickname: (r.users?.nickname ?? '?') as string, dives: totals.length, avgScore: Math.round(avg * 10) / 10 }]
+      }).sort((a, b) => b.avgScore - a.avgScore)
     )
+
+    const dates = [...new Set((dives ?? []).map(d => d.prompt_date as string))]
+    setPastDates(dates.filter(d => d < gameDate).slice(0, MAX_PAST_GAMES))
 
     setLoading(false)
   }
 
-  async function handleCreateRoom() {
-    if (!group || !user || !todayPromptId) return
-    setCreating(true)
-
-    const res = await fetch('/api/room', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ groupId: group.id, promptId: todayPromptId, mode: 'async', hostId: user.id }),
-    })
-    setCreating(false)
-
-    if (res.ok) {
-      const room = await res.json()
-      router.push(`/room/${room.id}`)
-    }
-  }
-
-  // Load the whole group's recap for a past day's game. Mirrors today's
-  // cross-room computation (prompts canonical per date; a member may have dived
-  // from a different group's room, so aggregate submissions across every room
-  // with that prompt_date), but for the clicked date.
   async function loadPastGame(date: string) {
     setSelectedPastDate(date)
     setPastLoading(true)
     setPastPlayers([])
-    const supabase = createClient()
-
-    const { data: datePrompts } = await supabase
-      .from('prompts')
-      .select('id, prompt_text, krillion_prompt_id')
-      .eq('prompt_date', date)
-      .order('krillion_prompt_id')
-
-    const promptIds = (datePrompts ?? []).map((p: any) => p.id as string)
-    const promptMap: Record<string, string> = {}
-    for (const p of (datePrompts ?? []) as any[]) promptMap[p.id] = p.prompt_text ?? ''
-    setPastNumRounds(promptIds.length)
-
-    if (promptIds.length === 0 || memberUserIds.length === 0) {
-      setPastLoading(false)
-      return
-    }
-
-    const { data: dateRooms } = await supabase
-      .from('rooms')
-      .select('id')
-      .eq('prompt_date', date)
-
-    const dateRoomIds = (dateRooms ?? []).map((r: any) => r.id as string)
-    if (dateRoomIds.length === 0) {
-      setPastLoading(false)
-      return
-    }
-
-    const { data: subs } = await supabase
-      .from('submissions')
-      .select('user_id, round, matched_answer, raw_answer, score, room_id, users(nickname)')
-      .in('room_id', dateRoomIds)
-      .in('user_id', memberUserIds)
-
-    const subsArr = (subs ?? []) as any[]
-
-    const byUser: Record<string, { nickname: string; userId: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
-    for (const s of subsArr) {
-      const uid = s.user_id
-      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
-      // Keep first submission per round. A user who dived in more than one group's
-      // room has rows in multiple rooms for this date; we must never count a round
-      // twice (that produced impossible totals like 770 from 2×7 rounds).
-      if (!byUser[uid].subsByRound[s.round]) {
-        byUser[uid].subsByRound[s.round] = {
-          answer: s.matched_answer ?? s.raw_answer ?? null,
-          score: s.score ?? null,
-        }
-      }
-    }
-    // Daily total = one score per round, so it can never exceed the 7-round ceiling
-    // even when a member dived in two groups' rooms the same day.
-    for (const u of Object.values(byUser)) {
-      u.total = Object.values(u.subsByRound).reduce((t, r) => t + (r.score ?? 0), 0)
-    }
-
-    setPastPlayers(
-      Object.values(byUser)
-        .sort((a, b) => b.total - a.total)
-        .map(({ nickname, userId, total, roomId, subsByRound }) => ({
-          nickname,
-          userId,
-          total,
-          roomId,
-          rounds: promptIds.map((pid: string, idx: number) => {
-            const roundNum = idx + 1
-            const sub = subsByRound[roundNum]
-            return {
-              promptText: promptMap[pid] ?? `ROUND ${roundNum}`,
-              answer: sub?.answer ?? null,
-              score: sub?.score ?? null,
-            }
-          }),
-        }))
-    )
+    const day = await fetchDay(date, memberUserIds)
+    setPastNumRounds(day.numRounds)
+    setPastPlayers(day.players)
     setPastLoading(false)
   }
+
+  const openDive = (date: string, userId?: string) =>
+    router.push(`/dive/${date}?group=${inviteCode}${userId ? `&player=${userId}` : ''}`)
 
   if (loading) {
     return (
@@ -563,7 +326,7 @@ function GroupDetailScreen() {
             players={pastPlayers}
             members={members}
             currentNickname={user?.nickname}
-            onOpenRow={(roomId, userId) => router.push(`/room/${roomId}?view=${userId}`)}
+            onOpenRow={(userId) => openDive(selectedPastDate, userId)}
             fallbackRounds={pastNumRounds}
           />
         )}
@@ -620,17 +383,16 @@ function GroupDetailScreen() {
           players={todayPlayers}
           members={members}
           currentNickname={user?.nickname}
-          onOpenRow={(roomId, userId) => router.push(`/room/${roomId}?view=${userId}`)}
+          onOpenRow={(userId) => openDive(getGameDate(), userId)}
         />
-      ) : todayPromptId ? (
+      ) : hasPromptsToday ? (
         <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
           <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
           <button
             className="kp-btn-pink"
-            onClick={todayRoom ? () => router.push(`/room/${todayRoom.id}`) : handleCreateRoom}
-            disabled={creating}
+            onClick={() => openDive(getGameDate())}
           >
-            {creating ? 'STARTING...' : 'BEGIN DESCENT'}
+            BEGIN DESCENT
           </button>
         </div>
       ) : (
@@ -669,14 +431,14 @@ function GroupDetailScreen() {
       )}
 
       {/* Past games */}
-      {rooms.filter((r) => r.prompt_date !== getGameDate()).length > 0 && (
+      {pastDates.length > 0 && (
         <div className="max-w-md mx-auto">
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
-            {rooms.filter((r) => r.prompt_date !== getGameDate()).map((r) => (
+            {pastDates.map((date) => (
               <button
-                key={r.id}
-                onClick={() => { if (r.prompt_date) loadPastGame(r.prompt_date) }}
+                key={date}
+                onClick={() => loadPastGame(date)}
                 className="flex justify-between items-center px-4 py-3 text-left"
                 style={{
                   background: '#101d33',
@@ -691,17 +453,7 @@ function GroupDetailScreen() {
                 onMouseLeave={(e) => (e.currentTarget.style.boxShadow = '0 0 0 1px #1b3050')}
               >
                 <span className="kp-foam tracking-wider text-lg uppercase">
-                  {new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}
-                </span>
-                <span
-                  className="text-base tracking-wider uppercase px-2 py-1"
-                  style={{
-                    background: r.status === 'revealed' ? '#0d2a1a' : r.status === 'active' ? '#0a1a2e' : '#1a1a2e',
-                    color: r.status === 'revealed' ? '#4de3ff' : r.status === 'active' ? '#ff5d8f' : '#7d93b8',
-                    boxShadow: r.status === 'revealed' ? '0 0 0 1px #4de3ff40' : r.status === 'active' ? '0 0 0 1px #ff5d8f40' : '0 0 0 1px #1b3050',
-                  }}
-                >
-                  {r.status.toUpperCase()}
+                  {new Date(`${date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()}
                 </span>
               </button>
             ))}
