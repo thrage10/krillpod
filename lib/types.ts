@@ -70,3 +70,8 @@ export const TIER_LABELS: Record<number, string> = {
   1: 'Plankton', 2: 'Schooler', 3: 'Rare', 4: 'Deep Cut', 5: 'Krillion',
   10: 'Plankton', 30: 'Schooler', 60: 'Rare', 85: 'Deep Cut', 100: 'Krillion',
 }
+
+export const MAX_DAY_SCORE = 700 // 7 rounds x 100
+
+// How many players scored in each equal slice of 0..MAX_DAY_SCORE.
+export type ScoreCurve = { betterThan: number; dist: number[] }

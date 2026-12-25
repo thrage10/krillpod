@@ -1,0 +1,139 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { MAX_DAY_SCORE, type ScoreCurve as Curve } from '@/lib/types'
+
+const W = 320
+const BASE = 84 // y of the axis
+const PEAK = 70 // height of the tallest point
+const SMOOTHING = [0.06, 0.24, 0.4, 0.24, 0.06]
+const TICKS = [0, 100, 200, 300, 400, 500, 600, 700]
+
+const xOf = (score: number) => (score / MAX_DAY_SCORE) * W
+
+// Neighbour-weighted average, so the buckets read as a curve and not steps.
+function smooth(dist: number[]): number[] {
+  return dist.map((_, i) => {
+    let sum = 0, weight = 0
+    SMOOTHING.forEach((w, k) => {
+      const v = dist[i + k - 2]
+      if (v !== undefined) { sum += v * w; weight += w }
+    })
+    return sum / weight
+  })
+}
+
+const LABEL_H = 10
+const clip = (name: string) => (name.length > 10 ? `${name.slice(0, 9)}…` : name)
+
+export type PodScore = { userId: string; nickname: string; total: number; isMe: boolean }
+
+// Where a score landed among everyone who played Krillion today, with the rest of
+// the pod marked on the same curve. Renders nothing if the curve can't be loaded.
+export default function ScoreCurve({ score, label, pod }: { score: number; label: string; pod: PodScore[] }) {
+  const [curve, setCurve] = useState<Curve | null>(null)
+
+  useEffect(() => {
+    let live = true
+    fetch(`/api/score-curve?score=${score}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => { if (live) setCurve(data) })
+      .catch(() => {})
+    return () => { live = false }
+  }, [score])
+
+  if (!curve) return null
+
+  const heights = smooth(curve.dist)
+  const max = Math.max(...heights)
+  const points: [number, number][] = [
+    [0, BASE],
+    ...heights.map((h, i): [number, number] => [((i + 0.5) / heights.length) * W, BASE - (h / max) * PEAK]),
+    [W, BASE],
+  ]
+  // Smooth curve through the points (cubic Hermite, each point's slope taken from its
+  // neighbours). Control points sit at thirds, so x is linear along every segment.
+  const slope = points.map((_, i) => {
+    const a = points[i - 1], b = points[i + 1]
+    return a && b ? (b[1] - a[1]) / (b[0] - a[0]) : 0
+  })
+  const line = points.slice(1).reduce((d, [px, py], i) => {
+    const [ax, ay] = points[i]
+    const third = (px - ax) / 3
+    return `${d} C ${ax + third} ${ay + slope[i] * third}, ${px - third} ${py - slope[i + 1] * third}, ${px} ${py}`
+  }, `M 0 ${BASE}`)
+  const area = `${line} Z`
+
+  // The same curve evaluated at any x, so dots sit on the line.
+  const yAt = (px: number) => {
+    const n = Math.max(1, points.findIndex(p => p[0] >= px))
+    const [x0, y0] = points[n - 1]
+    const [x1, y1] = points[n]
+    const t = (px - x0) / (x1 - x0), u = 1 - t, third = (x1 - x0) / 3
+    return u ** 3 * y0 + 3 * u * u * t * (y0 + slope[n - 1] * third) + 3 * u * t * t * (y1 - slope[n] * third) + t ** 3 * y1
+  }
+  const x = xOf(score)
+  const y = yAt(x)
+
+  // Pod names sit above the curve, each moved up until it clears the line and the
+  // names already placed.
+  const placed: { left: number; right: number; y: number }[] = []
+  const markers = [...pod].sort((a, b) => a.total - b.total).map(p => {
+    const name = p.isMe ? 'YOU' : clip(p.nickname).toUpperCase()
+    const half = name.length * 2.4 + 3
+    const dotX = xOf(p.total)
+    const textX = Math.min(Math.max(dotX, half), W - half)
+    const left = textX - half, right = textX + half
+    let textY = Math.min(yAt(left), yAt(dotX), yAt(right)) - 6
+    const blocked = () => placed.some(o => left < o.right && right > o.left && Math.abs(textY - o.y) < LABEL_H)
+    while (blocked()) textY -= 1
+    placed.push({ left, right, y: textY })
+    return { ...p, name, dotX, dotY: yAt(dotX), textX, textY }
+  })
+  const top = Math.min(0, ...markers.map(m => m.textY - LABEL_H))
+
+  const labelX = Math.min(Math.max(x, 16), W - 16)
+  const better = curve.betterThan >= 99.5 ? curve.betterThan.toFixed(2) : curve.betterThan
+
+  return (
+    <div style={{ marginBottom: '24px', fontFamily: 'var(--font-vt323), monospace' }}>
+      <svg viewBox={`0 ${top} ${W} ${104 - top}`} role="img" aria-label={`Better than ${better}% of today's Krillion players`} style={{ display: 'block', width: '100%' }}>
+        <defs>
+          <linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#4de3ff" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="#4de3ff" stopOpacity="0.04" />
+          </linearGradient>
+          <clipPath id="curve-beaten"><rect x="0" y="0" width={x} height="104" /></clipPath>
+        </defs>
+        {/* Everyone, with the part this score beat filled in brighter */}
+        <path d={area} fill="url(#curve-fill)" opacity="0.3" />
+        <path d={area} fill="url(#curve-fill)" clipPath="url(#curve-beaten)" />
+        <path d={line} fill="none" stroke="#4de3ff" strokeWidth="1.4" strokeOpacity="0.8" />
+        <line x1="0" y1={BASE} x2={W} y2={BASE} stroke="#1b3050" />
+        {TICKS.filter(s => Math.abs(xOf(s) - labelX) > 26).map(s => (
+          <text key={s} x={xOf(s)} y="97" fontSize="10" fill="#7d93b8" opacity="0.7"
+            textAnchor={s === 0 ? 'start' : s === MAX_DAY_SCORE ? 'end' : 'middle'}>{s}</text>
+        ))}
+        {/* Lines first, so they pass behind every name */}
+        {markers.map(m => (
+          <line key={m.userId} x1={m.dotX} y1={m.dotY} x2={m.textX} y2={m.textY + 2} stroke="#e8f1ff" strokeWidth="0.6" strokeOpacity="0.4" />
+        ))}
+        {markers.map(m => {
+          const color = m.isMe ? '#4de3ff' : '#e8f1ff'
+          return (
+            <g key={m.userId}>
+              <circle cx={m.dotX} cy={m.dotY} r="2.2" fill={color} />
+              <text x={m.textX} y={m.textY} fontSize="10" fill={color} textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{m.name}</text>
+            </g>
+          )
+        })}
+        <line x1={x} y1={y} x2={x} y2={BASE} stroke="#ff5d8f" strokeWidth="1.6" />
+        <circle cx={x} cy={y} r="3" fill="#ff5d8f" />
+        <text x={labelX} y="97" fontSize="11" fill="#ff5d8f" textAnchor="middle">{label}</text>
+      </svg>
+      <p style={{ color: '#4de3ff', fontSize: '17px', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
+        Better than {better}% of today&apos;s players
+      </p>
+    </div>
+  )
+}

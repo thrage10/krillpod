@@ -15,6 +15,7 @@ import { getLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
 import type { Room, Submission, Answer } from '@/lib/types'
 import { TIER_LABELS, TIER_POINTS } from '@/lib/types'
+import ScoreCurve from '@/components/ScoreCurve'
 import TierBadge from '@/components/TierBadge'
 
 const ROUND_SECONDS = 28
@@ -96,7 +97,7 @@ async function fetchDiveSubs(
 
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
-type CompletedPlayer = { nickname: string; total: number }
+type CompletedPlayer = { userId: string; nickname: string; total: number }
 type PodAnswer = { userId: string; nickname: string; answer: string | null; score: number | null }
 type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
 type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
@@ -629,10 +630,10 @@ function RoomGameScreen() {
     // A skipped/timed-out round (including the LAST round) leaves no submission row,
     // so requiring every round — or specifically the final round — would wrongly
     // drop a diver who finished but timed one out. Mirrors TODAY'S GAME's test.
-    const completed = Object.values(userMap)
-      .filter((u) => u.rounds.size > 0)
-      .sort((a, b) => b.total - a.total)
-      .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
+    const completed = Object.entries(userMap)
+      .filter(([, u]) => u.rounds.size > 0)
+      .sort(([, a], [, b]) => b.total - a.total)
+      .map(([userId, { nickname, total: pts }]) => ({ userId, nickname, total: pts }))
 
     setCompletedLeaderboard(completed)
 
@@ -1256,6 +1257,17 @@ function RoomGameScreen() {
               {isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S SCORE` : 'YOUR SCORE'}: <span className="kp-pink">{myTotalScore} PTS</span>
             </p>
           </div>
+
+          {/* Krillion only has the curve for the current day */}
+          {postgameData.length > 0 && room.prompt_date === getGameDate() && (
+            <ScoreCurve
+              score={myTotalScore}
+              label={isViewingOther ? (viewNickname ?? '').slice(0, 10).toUpperCase() : 'YOU'}
+              pod={completedLeaderboard
+                .filter(p => p.userId !== (viewUserId ?? user?.id))
+                .map(p => ({ ...p, isMe: p.userId === user?.id }))}
+            />
+          )}
 
           {/* Prompt score icons — one per round */}
           {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} title={isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'} />}
