@@ -103,10 +103,6 @@ type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe:
 
 const TIER_ORDER = [10, 30, 60, 80, 100] as const
 
-// Answer banks can hold 30k+ entries, so only this many per tier are put on the page.
-// Search still covers the full bank.
-const MAX_ANSWERS_PER_TIER = 200
-
 const TIER_COLORS: Record<number, string> = {
   10: '#4a7c59',
   30: '#4de3ff',
@@ -434,33 +430,83 @@ function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound
 }
 
 // Browsable list of every known answer to one prompt, grouped by tier.
-function AnswerBank({ bank, search, onSearch, onRetry, userAnswer }: {
-  bank: AnswerBankState | undefined; search: string; onSearch: (q: string) => void; onRetry: () => void; userAnswer: string | null
+// How many answers show per page in the browse/search list.
+const ANSWERS_PER_PAGE = 20
+
+type AnswerScoreState = { status: 'loading' } | { status: 'error' } | { status: 'done'; score: number | null }
+
+// Browsable list of a prompt's answers. We do NOT pre-group by tier: an answer's
+// score is a static property Krillion assigns, and we don't have a bulk score
+// source, so the recap shows a paginated list and scores a single answer on demand
+// (via /api/answer-score → Krillion's live scorer) when it's tapped. Ordering is by
+// the bank's stored popularity score purely to surface common answers first — it is
+// NEVER shown as a tier. Popularity remains reference-only.
+function AnswerBank({ bank, search, onSearch, onRetry, userAnswer, promptId }: {
+  bank: AnswerBankState | undefined; search: string; onSearch: (q: string) => void; onRetry: () => void; userAnswer: string | null; promptId: string
 }) {
   const answers = bank?.status === 'ready' ? bank.answers : null
   const mine = userAnswer?.toLowerCase()
-
-  const byTier = useMemo(() => {
-    const q = search.toLowerCase()
-    const tiers: Record<number, Answer[]> = {}
-    TIER_ORDER.forEach(t => { tiers[t] = [] })
-    answers?.forEach(a => {
-      const name = a.name.toLowerCase()
-      if (!tiers[a.score] || (q && !name.includes(q))) return
-      // The player's own answer goes first so the per-tier cap never hides it
-      if (name === mine) tiers[a.score].unshift(a)
-      else tiers[a.score].push(a)
-    })
-    return tiers
-  }, [answers, search, mine])
-
   const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
+
+  const [page, setPage] = useState(0)
+  const [scores, setScores] = useState<Record<string, AnswerScoreState>>({})
+
+  // Our prompt id is `${date}:${krillionPromptId}` — split it for the scoring call.
+  const [datePart, kpid] = useMemo(() => {
+    const i = promptId.lastIndexOf(':')
+    return i === -1 ? ['', promptId] : [promptId.slice(0, i), promptId.slice(i + 1)]
+  }, [promptId])
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const list = (answers ?? []).filter(a => !q || a.name.toLowerCase().includes(q))
+    // Most-common first (ascending stored score). Ordering only — not displayed.
+    return [...list].sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
+  }, [answers, search])
+
+  // A new search starts back at the first page.
+  useEffect(() => { setPage(0) }, [search])
+
+  const scoreAnswer = useCallback(async (name: string) => {
+    let shouldFetch = false
+    setScores(prev => {
+      const cur = prev[name]
+      if (cur && (cur.status === 'loading' || cur.status === 'done')) return prev
+      shouldFetch = true
+      return { ...prev, [name]: { status: 'loading' } }
+    })
+    if (!shouldFetch) return
+    try {
+      const res = await fetch('/api/answer-score', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ date: datePart, promptId: kpid, answer: name }),
+      })
+      if (!res.ok) throw new Error('score failed')
+      const data = await res.json()
+      setScores(prev => ({ ...prev, [name]: { status: 'done', score: data.score ?? null } }))
+    } catch {
+      setScores(prev => ({ ...prev, [name]: { status: 'error' } }))
+    }
+  }, [datePart, kpid])
 
   if (bank?.status === 'error') {
     return <button className="kp-btn-cyan" onClick={onRetry}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
   }
   if (!answers) return <p style={noteStyle}>LOADING ANSWERS...</p>
   if (answers.length === 0) return <p style={noteStyle}>ANSWER BANK UNAVAILABLE</p>
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ANSWERS_PER_PAGE))
+  const safePage = Math.min(page, totalPages - 1)
+  const start = safePage * ANSWERS_PER_PAGE
+  const pageItems = filtered.slice(start, start + ANSWERS_PER_PAGE)
+
+  const pagerStyle = (disabled: boolean) => ({
+    fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', letterSpacing: '0.06em',
+    textTransform: 'uppercase' as const, padding: '3px 10px', background: '#0b1526',
+    color: disabled ? '#3a4a60' : '#4de3ff', border: 'none',
+    boxShadow: '0 0 0 1px #1b3050', cursor: disabled ? 'default' : 'pointer',
+  })
 
   return (
     <>
@@ -469,53 +515,55 @@ function AnswerBank({ bank, search, onSearch, onRetry, userAnswer }: {
         placeholder="SEARCH ANSWERS..."
         value={search}
         onChange={(e) => onSearch(e.target.value)}
-        style={{ marginBottom: '12px', fontSize: '16px' }}
+        style={{ marginBottom: '8px', fontSize: '16px' }}
       />
-      {TIER_ORDER.map(tier => {
-        const tierAnswers = byTier[tier]
-        if (tierAnswers.length === 0) return null
-        const hidden = tierAnswers.length - MAX_ANSWERS_PER_TIER
-        return (
-          <div key={tier} style={{ marginBottom: '12px' }}>
-            <p style={{
-              fontFamily: 'var(--font-vt323), monospace',
-              fontSize: '13px',
-              color: '#7d93b8',
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
-              marginBottom: '6px',
-              borderBottom: '1px solid #1b3050',
-              paddingBottom: '4px',
-            }}>
-              {TIER_LABELS[tier]} — +{TIER_POINTS[tier]} PTS
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-              {tierAnswers.slice(0, MAX_ANSWERS_PER_TIER).map(a => {
-                const isMyAnswer = a.name.toLowerCase() === mine
-                return (
-                  <span key={a.name} style={{
-                    fontFamily: 'var(--font-vt323), monospace',
-                    fontSize: '14px',
-                    letterSpacing: '0.03em',
-                    textTransform: 'uppercase',
-                    padding: '2px 7px',
-                    background: isMyAnswer ? '#0d2a2a' : '#0b1526',
-                    color: isMyAnswer ? '#4de3ff' : '#7d93b8',
-                    boxShadow: isMyAnswer ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050',
-                  }}>
-                    {a.name}
-                  </span>
-                )
-              })}
-            </div>
-            {hidden > 0 && (
-              <p style={{ ...noteStyle, fontSize: '13px', marginTop: '6px' }}>
-                +{hidden.toLocaleString()} MORE — SEARCH TO FIND THEM
-              </p>
-            )}
+      <p style={{ ...noteStyle, fontSize: '13px', marginBottom: '10px' }}>CLICK AN ANSWER TO SEE ITS SCORE</p>
+
+      {filtered.length === 0 ? (
+        <p style={noteStyle}>NO MATCHING ANSWERS</p>
+      ) : (
+        <>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+            {pageItems.map(a => {
+              const isMine = a.name.toLowerCase() === mine
+              const sc = scores[a.name]
+              const pts = sc?.status === 'done' && sc.score != null ? (TIER_POINTS[sc.score] ?? sc.score) : null
+              const label = pts != null ? (TIER_LABELS[pts] ?? '') : null
+              const color = pts != null ? (TIER_COLORS[pts] ?? '#7d93b8') : null
+              return (
+                <button
+                  key={a.name}
+                  onClick={() => scoreAnswer(a.name)}
+                  style={{
+                    fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', letterSpacing: '0.03em',
+                    textTransform: 'uppercase', padding: '3px 8px', cursor: 'pointer',
+                    display: 'inline-flex', alignItems: 'center', gap: '6px', border: 'none',
+                    background: isMine ? '#0d2a2a' : '#0b1526',
+                    color: color ?? (isMine ? '#4de3ff' : '#cdd9ee'),
+                    boxShadow: color ? `0 0 0 1px ${color}80` : (isMine ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050'),
+                  }}
+                >
+                  <span>{a.name}</span>
+                  {sc?.status === 'loading' && <span style={{ color: '#7d93b8' }}>…</span>}
+                  {sc?.status === 'error' && <span style={{ color: '#7d93b8' }}>?</span>}
+                  {sc?.status === 'done' && (pts != null
+                    ? <span style={{ color: color ?? undefined }}>+{pts} {(label ?? '').toUpperCase()}</span>
+                    : <span style={{ color: '#7d93b8' }}>+0</span>)}
+                </button>
+              )
+            })}
           </div>
-        )
-      })}
+          {filtered.length > ANSWERS_PER_PAGE && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '10px' }}>
+              <button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={safePage === 0} style={pagerStyle(safePage === 0)}>◂ PREV</button>
+              <span style={{ ...noteStyle, fontSize: '13px' }}>
+                {start + 1}–{Math.min(filtered.length, start + ANSWERS_PER_PAGE)} OF {filtered.length.toLocaleString()}
+              </span>
+              <button onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1} style={pagerStyle(safePage >= totalPages - 1)}>NEXT ▸</button>
+            </div>
+          )}
+        </>
+      )}
     </>
   )
 }
@@ -1238,6 +1286,19 @@ function RoomGameScreen() {
           {/* Prompt score icons — one per round */}
           {postgameData.length > 0 && <DiveDepthChart rounds={postgameData} title={isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'} />}
 
+          {/* Back to group — above the dive breakdown, below the depth chart */}
+          <button
+            className="kp-btn-cyan"
+            onClick={() => {
+              // Full navigation to guarantee group page remounts and re-fetches data
+              if (groupCode) window.location.href = `/group/${groupCode}`
+              else router.back()
+            }}
+            style={{ marginBottom: '24px' }}
+          >
+            BACK TO GROUP
+          </button>
+
           {/* Per-round breakdown */}
           <div className="mb-6">
             <p className="kp-drift uppercase tracking-widest text-base mb-3">{isViewingOther ? `${(viewNickname ?? '').toUpperCase()}'S DIVE` : 'YOUR DIVE'}</p>
@@ -1312,6 +1373,7 @@ function RoomGameScreen() {
                         onSearch={(q) => setAnswerSearch(prev => ({ ...prev, [item.round]: q }))}
                         onRetry={() => loadAnswerBank(item.promptId)}
                         userAnswer={item.userAnswer}
+                        promptId={item.promptId}
                       />
                     </div>
                   )}
@@ -1352,17 +1414,6 @@ function RoomGameScreen() {
               </p>
             )}
           </div>
-
-          <button
-            className="kp-btn-cyan"
-            onClick={() => {
-              // Full navigation to guarantee group page remounts and re-fetches data
-              if (groupCode) window.location.href = `/group/${groupCode}`
-              else router.back()
-            }}
-          >
-            BACK TO GROUP
-          </button>
         </main>
       )
   }

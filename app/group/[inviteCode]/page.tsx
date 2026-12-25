@@ -25,6 +25,138 @@ type TodayPlayer = {
   rounds: { promptText: string; answer: string | null; score: number | null }[]
 }
 
+const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
+
+// The group's game recap table: rows = players (sorted by total desc) then the
+// group's non-players, columns = each prompt with the player's answer + tier.
+// Used for TODAY'S GAME and for any past day's recap opened from PAST GAMES —
+// so every group member can see the whole group's game for that day, whether or
+// not they personally dived. Frozen player + TOTAL columns; a merged "[score]
+// name" column on mobile, split player/TOTAL on desktop (toggled with Tailwind
+// hidden/lg:table-cell, no JS). border-collapse must be `separate` for sticky
+// cells to work in Safari/Chrome; fixed widths give known `left`s.
+function GameRecapTable({
+  title,
+  players,
+  members,
+  currentNickname,
+  onOpenRow,
+  fallbackRounds,
+}: {
+  title: string
+  players: TodayPlayer[]
+  members: { nickname: string }[]
+  currentNickname: string | undefined
+  onOpenRow: (roomId: string, userId: string) => void
+  fallbackRounds?: number
+}) {
+  // Rows = players sorted by total desc, then non-players; cols = prompts
+  const playedSet = new Set(players.map(p => p.nickname.toLowerCase()))
+  const rows = [
+    ...players.map(p => ({ ...p, played: true as const })),
+    ...members
+      .filter(m => !playedSet.has(m.nickname.toLowerCase()))
+      .map(m => ({ nickname: m.nickname, userId: '', total: 0, roomId: null as string | null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
+  ]
+  // Prefer the played rows' round count; fall back to the day's prompt count so
+  // the columns still render when no group member dived that day.
+  const numRounds = players[0]?.rounds.length ?? fallbackRounds ?? 0
+
+  const NAME_W = 124
+  const TOTAL_W = 72
+  const MERGED_W = 104
+
+  return (
+    <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
+      <div className="px-4 pt-4 pb-3">
+        <p className="kp-foam uppercase tracking-wider text-xl">{title}</p>
+      </div>
+      <div className="kp-today-scroll">
+        <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
+          <thead>
+            <tr style={{ background: '#0b1526' }}>
+              {/* mobile: merged score+name column */}
+              <th className="lg:hidden" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px' }} />
+              </th>
+              {/* desktop: player + TOTAL columns */}
+              <th className="hidden lg:table-cell" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
+                <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
+              </th>
+              <th className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60', whiteSpace: 'nowrap' }}>TOTAL</div>
+              </th>
+              {Array.from({ length: numRounds }).map((_, ri) => (
+                <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
+                  P{ri + 1}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, ri) => {
+              const isMe = row.nickname === currentNickname
+              const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
+              const nameColor = isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8')
+              const onOpen = row.played && row.roomId ? () => onOpenRow(row.roomId!, row.userId) : undefined
+              return (
+                <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
+                  {/* mobile: merged "[score] name" */}
+                  <td
+                    className="lg:hidden"
+                    style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050', cursor: onOpen ? 'pointer' : undefined }}
+                    onClick={onOpen}
+                  >
+                    <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
+                      {row.played && <span style={{ color: '#4de3ff' }}>[{row.total}] </span>}{row.nickname}
+                    </div>
+                  </td>
+                  {/* desktop: player */}
+                  <td
+                    className="hidden lg:table-cell"
+                    style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: onOpen ? 'pointer' : undefined }}
+                    onClick={onOpen}
+                  >
+                    <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
+                      {row.played ? `#${ri + 1} ` : ''}{row.nickname}
+                    </div>
+                  </td>
+                  {/* desktop: TOTAL */}
+                  <td className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
+                    <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
+                      {row.played ? row.total : '—'}
+                    </div>
+                  </td>
+                  {Array.from({ length: numRounds }).map((_, ci) => {
+                    const round = row.rounds[ci]
+                    const pts = round?.score != null ? (TIER_POINTS[round.score] ?? round.score) : null
+                    const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
+                    const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
+                    return (
+                      <td key={ci} className="kp-today-cell" style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top' }}>
+                        {row.played ? (
+                          <>
+                            <div style={{ color: '#e8f1ff', fontSize: '16px', textTransform: 'uppercase', letterSpacing: '0.04em', overflowWrap: 'break-word' }}>{round?.answer ?? '—'}</div>
+                            {pts !== null && (
+                              <div style={{ color: tierColor, fontSize: '13px', letterSpacing: '0.05em', textTransform: 'uppercase', marginTop: '2px' }}>+{pts} {(label ?? '').toUpperCase()}</div>
+                            )}
+                          </>
+                        ) : (
+                          <div style={{ color: '#3a4a60', fontSize: '16px' }}>—</div>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function GroupDetailScreen() {
   const { inviteCode } = useParams<{ inviteCode: string }>()
   const router = useRouter()
@@ -39,6 +171,13 @@ function GroupDetailScreen() {
   const [hasPlayedToday, setHasPlayedToday] = useState(false)
   const [todayPlayers, setTodayPlayers] = useState<TodayPlayer[]>([])
   const [logbook, setLogbook] = useState<{ nickname: string; dives: number; avgScore: number }[]>([])
+  // Past-game recap (opened from PAST GAMES): the whole group's table for a
+  // prior day, viewable by any member regardless of whether they dived.
+  const [memberUserIds, setMemberUserIds] = useState<string[]>([])
+  const [selectedPastDate, setSelectedPastDate] = useState<string | null>(null)
+  const [pastPlayers, setPastPlayers] = useState<TodayPlayer[]>([])
+  const [pastNumRounds, setPastNumRounds] = useState(0)
+  const [pastLoading, setPastLoading] = useState(false)
 
   const user = getLocalUser()
 
@@ -74,6 +213,7 @@ function GroupDetailScreen() {
       seenNicks.add(nick.toLowerCase())
       return [{ nickname: nick }]
     }))
+    setMemberUserIds(memberUserIds)
 
     const { data: roomRows } = await supabase
       .from('rooms')
@@ -275,12 +415,138 @@ function GroupDetailScreen() {
     }
   }
 
-  const TIER_COLORS: Record<number, string> = { 10: '#4a7c59', 30: '#4de3ff', 60: '#ff4444', 80: '#b06aff', 100: '#ff5d8f' }
+  // Load the whole group's recap for a past day's game. Mirrors today's
+  // cross-room computation (prompts canonical per date; a member may have dived
+  // from a different group's room, so aggregate submissions across every room
+  // with that prompt_date), but for the clicked date.
+  async function loadPastGame(date: string) {
+    setSelectedPastDate(date)
+    setPastLoading(true)
+    setPastPlayers([])
+    const supabase = createClient()
+
+    const { data: datePrompts } = await supabase
+      .from('prompts')
+      .select('id, prompt_text, krillion_prompt_id')
+      .eq('prompt_date', date)
+      .order('krillion_prompt_id')
+
+    const promptIds = (datePrompts ?? []).map((p: any) => p.id as string)
+    const promptMap: Record<string, string> = {}
+    for (const p of (datePrompts ?? []) as any[]) promptMap[p.id] = p.prompt_text ?? ''
+    setPastNumRounds(promptIds.length)
+
+    if (promptIds.length === 0 || memberUserIds.length === 0) {
+      setPastLoading(false)
+      return
+    }
+
+    const { data: dateRooms } = await supabase
+      .from('rooms')
+      .select('id')
+      .eq('prompt_date', date)
+
+    const dateRoomIds = (dateRooms ?? []).map((r: any) => r.id as string)
+    if (dateRoomIds.length === 0) {
+      setPastLoading(false)
+      return
+    }
+
+    const { data: subs } = await supabase
+      .from('submissions')
+      .select('user_id, round, matched_answer, raw_answer, score, room_id, users(nickname)')
+      .in('room_id', dateRoomIds)
+      .in('user_id', memberUserIds)
+
+    const subsArr = (subs ?? []) as any[]
+
+    const byUser: Record<string, { nickname: string; userId: string; total: number; roomId: string | null; subsByRound: Record<number, { answer: string | null; score: number | null }> }> = {}
+    for (const s of subsArr) {
+      const uid = s.user_id
+      if (!byUser[uid]) byUser[uid] = { nickname: s.users?.nickname ?? '?', userId: uid, total: 0, roomId: s.room_id ?? null, subsByRound: {} }
+      byUser[uid].total += s.score ?? 0
+      // Keep first submission per round in case of duplicates
+      if (!byUser[uid].subsByRound[s.round]) {
+        byUser[uid].subsByRound[s.round] = {
+          answer: s.matched_answer ?? s.raw_answer ?? null,
+          score: s.score ?? null,
+        }
+      }
+    }
+
+    setPastPlayers(
+      Object.values(byUser)
+        .sort((a, b) => b.total - a.total)
+        .map(({ nickname, userId, total, roomId, subsByRound }) => ({
+          nickname,
+          userId,
+          total,
+          roomId,
+          rounds: promptIds.map((pid: string, idx: number) => {
+            const roundNum = idx + 1
+            const sub = subsByRound[roundNum]
+            return {
+              promptText: promptMap[pid] ?? `ROUND ${roundNum}`,
+              answer: sub?.answer ?? null,
+              score: sub?.score ?? null,
+            }
+          }),
+        }))
+    )
+    setPastLoading(false)
+  }
 
   if (loading) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <p className="kp-drift tracking-widest uppercase">LOADING...</p>
+      </main>
+    )
+  }
+
+  // Past-game recap view — the whole group's table for a prior day, open to
+  // every member whether or not they personally dived that day.
+  if (selectedPastDate) {
+    const dateLabel = new Date(selectedPastDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
+    return (
+      <main className="min-h-screen p-6">
+        <div className="max-w-md mx-auto">
+          <button
+            onClick={() => { setSelectedPastDate(null); setPastPlayers([]) }}
+            style={{
+              background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace',
+              fontSize: '18px', letterSpacing: '0.08em', color: '#7d93b8', cursor: 'pointer',
+              padding: '0 0 20px 0', textTransform: 'uppercase', display: 'block',
+            }}
+            className="hover:text-[#4de3ff] transition-colors"
+          >
+            ← BACK TO {(group?.name ?? 'GROUP').toUpperCase()}
+          </button>
+          <div className="text-center mb-8 mt-2">
+            <h1 className="kp-title text-4xl sm:text-6xl mb-2">PAST GAME</h1>
+            <h2 className="kp-cyan text-2xl tracking-wider uppercase" style={{ textShadow: '0 0 20px #4de3ff4d' }}>
+              {dateLabel}
+            </h2>
+          </div>
+        </div>
+        {pastLoading ? (
+          <p className="kp-drift tracking-widest uppercase text-center">LOADING...</p>
+        ) : pastPlayers.length === 0 ? (
+          <div className="max-w-md mx-auto">
+            <p className="kp-drift uppercase tracking-wider text-lg text-center">
+              NO DIVES RECORDED FOR THIS GAME.
+            </p>
+          </div>
+        ) : (
+          <GameRecapTable
+            title={dateLabel}
+            players={pastPlayers}
+            members={members}
+            currentNickname={user?.nickname}
+            onOpenRow={(roomId, userId) => router.push(`/room/${roomId}?view=${userId}`)}
+            fallbackRounds={pastNumRounds}
+          />
+        )}
       </main>
     )
   }
@@ -355,117 +621,13 @@ function GroupDetailScreen() {
           centered container where the whole table fits with no scroll at all
           (see .kp-today-* rules in globals.css). */}
       {hasPlayedToday ? (
-        <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto" style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
-          <div className="px-4 pt-4 pb-3">
-            <p className="kp-foam uppercase tracking-wider text-xl">TODAY'S GAME</p>
-          </div>
-          {(() => {
-            // Rows = players sorted by total desc, then non-players; cols = prompts
-            const playedSet = new Set(todayPlayers.map(p => p.nickname.toLowerCase()))
-            const rows = [
-              ...todayPlayers.map(p => ({ ...p, played: true as const })),
-              ...members
-                .filter(m => !playedSet.has(m.nickname.toLowerCase()))
-                .map(m => ({ nickname: m.nickname, userId: '', total: 0, roomId: null, rounds: [] as TodayPlayer['rounds'], played: false as const })),
-            ]
-            const numRounds = todayPlayers[0]?.rounds.length ?? 0
-
-            // Frozen panes. Desktop (lg+): two separate frozen columns — player
-            // (col 1) and TOTAL (col 2). Mobile (<lg): those two collapse into a
-            // single, ~half-width frozen column reading "[score] name". Both
-            // layouts are rendered and toggled with Tailwind hidden/lg:table-cell
-            // (no JS, no flash). border-collapse must be `separate` for sticky
-            // cells to work in Safari/Chrome; fixed widths give known `left`s.
-            const NAME_W = 124
-            const TOTAL_W = 72
-            const MERGED_W = 104
-
-            return (
-              <div className="kp-today-scroll">
-                <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
-                  <thead>
-                    <tr style={{ background: '#0b1526' }}>
-                      {/* mobile: merged score+name column */}
-                      <th className="lg:hidden" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                        <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px' }} />
-                      </th>
-                      {/* desktop: player + TOTAL columns */}
-                      <th className="hidden lg:table-cell" style={{ position: 'sticky', left: 0, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050' }}>
-                        <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
-                      </th>
-                      <th className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                        <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60', whiteSpace: 'nowrap' }}>TOTAL</div>
-                      </th>
-                      {Array.from({ length: numRounds }).map((_, ri) => (
-                        <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
-                          P{ri + 1}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, ri) => {
-                      const isMe = row.nickname === user?.nickname
-                      const rowBg = isMe ? '#0d1f2e' : ri % 2 === 0 ? '#101d33' : '#0d1829'
-                      const nameColor = isMe ? '#4de3ff' : (row.played ? '#e8f1ff' : '#7d93b8')
-                      const onOpen = row.played && row.roomId ? () => router.push(`/room/${row.roomId}?view=${row.userId}`) : undefined
-                      return (
-                        <tr key={row.nickname} style={{ background: rowBg, boxShadow: isMe ? 'inset 0 0 0 1px #4de3ff20' : undefined }}>
-                          {/* mobile: merged "[score] name" */}
-                          <td
-                            className="lg:hidden"
-                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050', cursor: onOpen ? 'pointer' : undefined }}
-                            onClick={onOpen}
-                          >
-                            <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                              {row.played && <span style={{ color: '#4de3ff' }}>[{row.total}] </span>}{row.nickname}
-                            </div>
-                          </td>
-                          {/* desktop: player */}
-                          <td
-                            className="hidden lg:table-cell"
-                            style={{ position: 'sticky', left: 0, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', cursor: onOpen ? 'pointer' : undefined }}
-                            onClick={onOpen}
-                          >
-                            <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                              {row.played ? `#${ri + 1} ` : ''}{row.nickname}
-                            </div>
-                          </td>
-                          {/* desktop: TOTAL */}
-                          <td className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                            <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
-                              {row.played ? row.total : '—'}
-                            </div>
-                          </td>
-                          {Array.from({ length: numRounds }).map((_, ci) => {
-                            const round = row.rounds[ci]
-                            const pts = round?.score != null ? (TIER_POINTS[round.score] ?? round.score) : null
-                            const label = pts !== null ? (TIER_LABELS[pts] ?? '') : null
-                            const tierColor = pts !== null ? (TIER_COLORS[pts] ?? '#7d93b8') : '#7d93b8'
-                            return (
-                              <td key={ci} className="kp-today-cell" style={{ padding: '8px 12px', borderBottom: '1px solid #1b3050', verticalAlign: 'top' }}>
-                                {row.played ? (
-                                  <>
-                                    <div style={{ color: '#e8f1ff', fontSize: '16px', textTransform: 'uppercase', letterSpacing: '0.04em', overflowWrap: 'break-word' }}>{round?.answer ?? '—'}</div>
-                                    {pts !== null && (
-                                      <div style={{ color: tierColor, fontSize: '13px', letterSpacing: '0.05em', textTransform: 'uppercase', marginTop: '2px' }}>+{pts} {(label ?? '').toUpperCase()}</div>
-                                    )}
-                                  </>
-                                ) : (
-                                  <div style={{ color: '#3a4a60', fontSize: '16px' }}>—</div>
-                                )}
-                              </td>
-                            )
-                          })}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )
-          })()}
-        </div>
+        <GameRecapTable
+          title="TODAY'S GAME"
+          players={todayPlayers}
+          members={members}
+          currentNickname={user?.nickname}
+          onOpenRow={(roomId, userId) => router.push(`/room/${roomId}?view=${userId}`)}
+        />
       ) : todayPromptId ? (
         <div className="kp-panel p-5 mb-8 max-w-md mx-auto">
           <p className="kp-foam uppercase tracking-wider text-xl mb-4">TODAY'S GAME</p>
@@ -493,7 +655,7 @@ function GroupDetailScreen() {
             {rooms.filter((r) => r.prompt_date !== getGameDate()).map((r) => (
               <button
                 key={r.id}
-                onClick={() => router.push(`/room/${r.id}`)}
+                onClick={() => { if (r.prompt_date) loadPastGame(r.prompt_date) }}
                 className="flex justify-between items-center px-4 py-3 text-left"
                 style={{
                   background: '#101d33',
