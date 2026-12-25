@@ -31,13 +31,15 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
             {whose} SCORE: <span className="kp-pink">{player.total} PTS</span>
           </p>
         )}
-        {/* Krillion only has the curve for the current day */}
-        {player && isToday && (
+        {/* Today comes live from Krillion; past days read the daily snapshot, and
+            render nothing if that day was never snapshotted. */}
+        {player && (
           <ScoreCurve
             score={player.total}
             label={isMine ? 'YOU' : player.nickname.slice(0, 10).toUpperCase()}
             pod={day.players.filter(p => p !== player).map(p => ({ ...p, isMe: p.userId === myUserId }))}
             podAverage={average}
+            date={day.date}
           />
         )}
       </div>

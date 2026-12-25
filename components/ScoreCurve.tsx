@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { getGameDate } from '@/lib/game-date'
 import { MAX_DAY_SCORE, type ScoreCurve as Curve } from '@/lib/types'
 
 const W = 320
@@ -28,21 +29,23 @@ const clip = (name: string) => (name.length > 10 ? `${name.slice(0, 9)}…` : na
 
 export type PodScore = { userId: string; nickname: string; total: number; isMe: boolean }
 
-// Where a score landed among everyone who played Krillion today, with the rest of
-// the pod and the pod's average marked on the same curve. Renders nothing if the curve can't be loaded.
-export default function ScoreCurve({ score, label, pod, podAverage }: {
-  score: number; label: string; pod: PodScore[]; podAverage: number | null
+// Where a score landed among everyone who played Krillion that day, with the rest of
+// the pod and the pod's average marked on the same curve. Renders nothing if the curve
+// can't be loaded (e.g. a past day with no snapshot). `date` picks the day; omitted means today.
+export default function ScoreCurve({ score, label, pod, podAverage, date }: {
+  score: number; label: string; pod: PodScore[]; podAverage: number | null; date?: string
 }) {
   const [curve, setCurve] = useState<Curve | null>(null)
+  const isToday = !date || date === getGameDate()
 
   useEffect(() => {
     let live = true
-    fetch(`/api/score-curve?score=${score}`)
+    fetch(`/api/score-curve?score=${score}${date ? `&date=${date}` : ''}`)
       .then(res => (res.ok ? res.json() : null))
       .then(data => { if (live) setCurve(data) })
       .catch(() => {})
     return () => { live = false }
-  }, [score])
+  }, [score, date])
 
   if (!curve) return null
 
@@ -103,7 +106,7 @@ export default function ScoreCurve({ score, label, pod, podAverage }: {
 
   return (
     <div style={{ marginBottom: '24px', fontFamily: 'var(--font-vt323), monospace' }}>
-      <svg viewBox={`0 ${top} ${W} ${104 - top}`} role="img" aria-label={`Better than ${better}% of today's Krillion players`} style={{ display: 'block', width: '100%' }}>
+      <svg viewBox={`0 ${top} ${W} ${104 - top}`} role="img" aria-label={`Better than ${better}% of ${isToday ? "today's" : "that day's"} Krillion players`} style={{ display: 'block', width: '100%' }}>
         <defs>
           <linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#4de3ff" stopOpacity="0.5" />
@@ -144,7 +147,7 @@ export default function ScoreCurve({ score, label, pod, podAverage }: {
         <text x={labelX} y="97" fontSize="11" fill="#ff5d8f" textAnchor="middle">{label}</text>
       </svg>
       <p style={{ color: '#4de3ff', fontSize: '17px', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
-        Better than {better}% of today&apos;s players
+        Better than {better}% of {isToday ? 'today' : 'that day'}&apos;s players
       </p>
     </div>
   )
