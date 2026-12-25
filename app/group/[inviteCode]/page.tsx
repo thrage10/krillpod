@@ -192,10 +192,16 @@ function GroupScreen() {
               <button
                 key={d}
                 onClick={() => router.push(`/group/${inviteCode}?date=${d}`)}
-                className="kp-foam px-4 py-3 text-left tracking-wider text-lg uppercase"
+                className="flex justify-between items-center px-4 py-3 text-left tracking-wider text-lg uppercase"
                 style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', fontFamily: 'var(--font-vt323), monospace', cursor: 'pointer' }}
               >
-                {formatDate(d)}
+                <span className="kp-foam">{formatDate(d)}</span>
+                <span
+                  className="text-base tracking-wider uppercase px-2 py-1"
+                  style={{ background: '#0d2a1a', color: '#4de3ff', boxShadow: '0 0 0 1px #4de3ff40' }}
+                >
+                  FLASHBACK
+                </span>
               </button>
             ))}
           </div>
