@@ -84,7 +84,7 @@ function GameRecapTable({
                 <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px' }} />
               </th>
               <th className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 3, padding: 0, background: '#0b1526', borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60', whiteSpace: 'nowrap' }}>TOTAL</div>
+                <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: '#ff5d8f', fontSize: '14px', letterSpacing: '0.08em', textTransform: 'uppercase', textShadow: '0 0 10px #ff5d8f60', whiteSpace: 'nowrap' }}>TOTAL</div>
               </th>
               {Array.from({ length: numRounds }).map((_, ri) => (
                 <th key={ri} style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid #1b3050', whiteSpace: 'nowrap' }}>
@@ -108,7 +108,7 @@ function GameRecapTable({
                     onClick={onOpen}
                   >
                     <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                      {row.played && <span style={{ color: '#4de3ff' }}>[{row.total}] </span>}{row.nickname}
+                      {row.played && <span style={{ color: '#ff5d8f' }}>[{row.total}] </span>}{row.nickname}
                     </div>
                   </td>
                   {/* desktop: player */}
@@ -123,7 +123,7 @@ function GameRecapTable({
                   </td>
                   {/* desktop: TOTAL */}
                   <td className="hidden lg:table-cell" style={{ position: 'sticky', left: NAME_W, zIndex: 1, padding: 0, background: rowBg, borderBottom: '1px solid #1b3050', boxShadow: '2px 0 0 #1b3050' }}>
-                    <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#4de3ff' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
+                    <div style={{ boxSizing: 'border-box', width: TOTAL_W, padding: '8px 12px', textAlign: 'right', color: row.played ? '#ff5d8f' : '#3a4a60', fontSize: '20px', whiteSpace: 'nowrap' }}>
                       {row.played ? row.total : '—'}
                     </div>
                   </td>
@@ -608,32 +608,6 @@ function GroupDetailScreen() {
         </h2>
       </div>
 
-      {/* Group members — lifetime stats (top) */}
-      {logbook.length > 0 && (
-        <div className="mb-8">
-          <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
-          <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
-              <thead>
-                <tr style={{ background: '#071020', borderBottom: '1px solid #1b3050' }}>
-                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'left', textTransform: 'uppercase' }}>PLAYER</th>
-                  <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60' }}>AVG SCORE</th>
-                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase' }}>DIVES</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logbook.map(({ nickname, dives, avgScore }, i) => (
-                  <tr key={nickname} style={{ background: nickname === user?.nickname ? '#0d1f2e' : i % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: nickname === user?.nickname ? 'inset 0 0 0 1px #4de3ff30' : undefined }}>
-                    <td style={{ color: nickname === user?.nickname ? '#4de3ff' : '#e8f1ff', fontSize: '20px', letterSpacing: '0.07em', padding: '10px 16px', textTransform: 'uppercase', textShadow: nickname === user?.nickname ? '0 0 10px #4de3ff60' : undefined, borderBottom: '1px solid #1b3050' }}>{nickname}</td>
-                    <td style={{ color: '#ff5d8f', fontSize: '24px', padding: '10px 16px', textAlign: 'right', textShadow: '0 0 10px #ff5d8f40', borderBottom: '1px solid #1b3050' }}>{avgScore.toFixed(1)}</td>
-                    <td style={{ color: '#7d93b8', fontSize: '20px', padding: '10px 16px', textAlign: 'right', borderBottom: '1px solid #1b3050' }}>{dives}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
       </div>
 
       {/* Today's game panel — same narrow width as the rest on mobile (table
@@ -664,6 +638,33 @@ function GroupDetailScreen() {
           <p className="kp-drift uppercase tracking-wider text-lg">
             TODAY'S PROMPTS HAVEN'T BEEN FETCHED YET. CHECK BACK IN THE MORNING.
           </p>
+        </div>
+      )}
+
+      {/* Group members — lifetime stats */}
+      {logbook.length > 0 && (
+        <div className="max-w-md mx-auto mb-8">
+          <p className="kp-drift uppercase tracking-widest text-base mb-3">GROUP MEMBERS</p>
+          <div style={{ background: '#0b1526', boxShadow: '0 0 0 1px #1b3050', overflow: 'hidden' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-vt323), monospace' }}>
+              <thead>
+                <tr style={{ background: '#071020', borderBottom: '1px solid #1b3050' }}>
+                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'left', textTransform: 'uppercase' }}>PLAYER</th>
+                  <th style={{ color: '#4de3ff', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase', textShadow: '0 0 10px #4de3ff60' }}>AVG SCORE</th>
+                  <th style={{ color: '#7d93b8', fontSize: '14px', letterSpacing: '0.08em', padding: '10px 16px', textAlign: 'right', textTransform: 'uppercase' }}>DIVES</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logbook.map(({ nickname, dives, avgScore }, i) => (
+                  <tr key={nickname} style={{ background: nickname === user?.nickname ? '#0d1f2e' : i % 2 === 0 ? '#101d33' : '#0d1829', boxShadow: nickname === user?.nickname ? 'inset 0 0 0 1px #4de3ff30' : undefined }}>
+                    <td style={{ color: nickname === user?.nickname ? '#4de3ff' : '#e8f1ff', fontSize: '20px', letterSpacing: '0.07em', padding: '10px 16px', textTransform: 'uppercase', textShadow: nickname === user?.nickname ? '0 0 10px #4de3ff60' : undefined, borderBottom: '1px solid #1b3050' }}>{nickname}</td>
+                    <td style={{ color: '#ff5d8f', fontSize: '24px', padding: '10px 16px', textAlign: 'right', textShadow: '0 0 10px #ff5d8f40', borderBottom: '1px solid #1b3050' }}>{avgScore.toFixed(1)}</td>
+                    <td style={{ color: '#7d93b8', fontSize: '20px', padding: '10px 16px', textAlign: 'right', borderBottom: '1px solid #1b3050' }}>{dives}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
