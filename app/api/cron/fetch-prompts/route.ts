@@ -7,7 +7,7 @@ import { getGameDate } from '@/lib/game-date'
 // Writes the day's prompt texts from /api/today, which is available immediately at reset.
 // The game is fully playable with prompts alone: submissions are scored live via
 // Krillion's /api/submit at play time. The answer bank for the post-game
-// "browse all answers" view is filled in later by /api/cron/update-popularity
+// recap (a few examples per tier) is filled in later by /api/cron/update-popularity
 // (Krillion's /api/answer-popularity returns 403 until popularity accrues through the day).
 export async function GET(req: Request) {
   if (!authorized(req)) {

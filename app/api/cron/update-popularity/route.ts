@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { fetchToday, fetchPopularity, buildAnswerBank } from '@/lib/krillion/fetch'
+import { fetchToday, fetchPopularity } from '@/lib/krillion/fetch'
+import { findTierAction, fetchTieredAnswers, pickExamples } from '@/lib/krillion/tiers'
 import { getGameDate } from '@/lib/game-date'
 
 // Runs a few times through the day (9am/12pm/3pm ET). Krillion publishes
 // /api/answer-popularity later in the day — it returns 403 right after the 05:00 UTC
-// reset and then accrues votes continuously. Each run refreshes the answer bank used by
-// the post-game "browse all answers" view, so later runs capture more complete data.
+// reset and then accrues votes continuously. Each run refreshes the example answers on
+// the post-game recap: Krillion's real tiers, with popularity picking which to show.
 // This does NOT affect live scoring, which happens via Krillion's /api/submit at play time.
 export async function GET(req: Request) {
   if (!authorized(req)) {
@@ -24,8 +25,10 @@ export async function GET(req: Request) {
 
   // Prompt texts — keep them fresh and ensure a row exists even if fetch-prompts missed.
   const promptTexts: Record<string, string> = {}
+  let revision = ''
   try {
     const todayData = await fetchToday()
+    revision = todayData.revision
     for (const p of todayData.prompts) promptTexts[p.id] = p.text
   } catch (e) {
     errors.push(`today: ${e}`)
@@ -33,8 +36,16 @@ export async function GET(req: Request) {
 
   try {
     const pop = await fetchPopularity(today)
+    const actionId = await findTierAction()
     for (const [promptId, counts] of Object.entries(pop.prompts)) {
-      const answers = buildAnswerBank(counts)
+      // On failure keep whatever is already stored.
+      let answers
+      try {
+        answers = pickExamples(await fetchTieredAnswers(actionId, today, promptId, revision), counts)
+      } catch (e) {
+        errors.push(`tiers ${promptId}: ${e}`)
+        continue
+      }
       const row: Record<string, unknown> = {
         id: `${today}:${promptId}`,
         prompt_date: today,

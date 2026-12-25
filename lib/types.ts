@@ -2,6 +2,8 @@ export type Answer = {
   name: string
   score: number
   aliases: string[]
+  verified?: boolean // score is Krillion's own (older rows hold a popularity guess)
+  quip?: string
 }
 
 export type Prompt = {

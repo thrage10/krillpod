@@ -8,7 +8,7 @@
  */
 
 import { Suspense } from 'react'
-import { useEffect, useState, useRef, useCallback, useMemo } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { getLocalUser } from '@/lib/identity'
@@ -97,6 +97,7 @@ async function fetchDiveSubs(
 type RoomMember = { user_id: string; status: string; users: { nickname: string } }
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 type CompletedPlayer = { nickname: string; total: number }
+type PodAnswer = { userId: string; nickname: string; answer: string | null; score: number | null }
 type PostgameRound = { round: number; promptId: string; userAnswer: string | null; userScore: number | null; expanded: boolean }
 type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
 type MemberDepthMarker = { nickname: string; depth: number; color: string; isMe: boolean }
@@ -429,142 +430,100 @@ function DiveDepthChart({ rounds, title = 'YOUR DIVE' }: { rounds: PostgameRound
   )
 }
 
-// Browsable list of every known answer to one prompt, grouped by tier.
-// How many answers show per page in the browse/search list.
-const ANSWERS_PER_PAGE = 20
+// Example answers shown per tier.
+const EXAMPLES_PER_TIER = 2
 
-type AnswerScoreState = { status: 'loading' } | { status: 'error' } | { status: 'done'; score: number | null }
+const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
 
-// Browsable list of a prompt's answers. We do NOT pre-group by tier: an answer's
-// score is a static property Krillion assigns, and we don't have a bulk score
-// source, so the recap shows a paginated list and scores a single answer on demand
-// (via /api/answer-score → Krillion's live scorer) when it's tapped. Ordering is by
-// the bank's stored popularity score purely to surface common answers first — it is
-// NEVER shown as a tier. Popularity remains reference-only.
-function AnswerBank({ bank, search, onSearch, onRetry, userAnswer, promptId }: {
-  bank: AnswerBankState | undefined; search: string; onSearch: (q: string) => void; onRetry: () => void; userAnswer: string | null; promptId: string
+// Chip color says whose answer it is, never the tier (red for Rare read as an error).
+const CHIP_COLORS = {
+  mine: { background: '#4de3ff26', boxShadow: '0 0 0 1px #4de3ff', color: '#4de3ff' },
+  pod: { background: '#e8f1ff1f', boxShadow: '0 0 0 1px #e8f1ffa0', color: '#e8f1ff' },
+  other: { boxShadow: '0 0 0 1px #1b3050', color: '#7d93b8' },
+}
+
+// One prompt's answers by tier, shallow to deep: what the pod said (named under the
+// chip) plus a couple of example answers. Pod scores are the ones Krillion gave at
+// play time. Example tiers are Krillion's own, saved by the update-popularity cron;
+// older days only have a popularity guess that is often wrong, so those are skipped.
+function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
+  bank: AnswerBankState | undefined; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
 }) {
-  const answers = bank?.status === 'ready' ? bank.answers : null
-  const mine = userAnswer?.toLowerCase()
-  const noteStyle = { color: '#7d93b8', fontFamily: 'var(--font-vt323), monospace', fontSize: '15px', textTransform: 'uppercase', letterSpacing: '0.06em' } as const
+  const examples = bank?.status === 'ready' ? bank.answers.filter(a => a.verified) : []
+  const said = new Set(podAnswers.map(a => a.answer?.toLowerCase()))
+  const misses = podAnswers.filter(a => !a.score)
 
-  const [page, setPage] = useState(0)
-  const [scores, setScores] = useState<Record<string, AnswerScoreState>>({})
-
-  // Our prompt id is `${date}:${krillionPromptId}` — split it for the scoring call.
-  const [datePart, kpid] = useMemo(() => {
-    const i = promptId.lastIndexOf(':')
-    return i === -1 ? ['', promptId] : [promptId.slice(0, i), promptId.slice(i + 1)]
-  }, [promptId])
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const list = (answers ?? []).filter(a => !q || a.name.toLowerCase().includes(q))
-    // Most-common first (ascending stored score). Ordering only — not displayed.
-    return [...list].sort((a, b) => (a.score ?? 0) - (b.score ?? 0))
-  }, [answers, search])
-
-  // A new search starts back at the first page.
-  useEffect(() => { setPage(0) }, [search])
-
-  const scoreAnswer = useCallback(async (name: string) => {
-    let shouldFetch = false
-    setScores(prev => {
-      const cur = prev[name]
-      if (cur && (cur.status === 'loading' || cur.status === 'done')) return prev
-      shouldFetch = true
-      return { ...prev, [name]: { status: 'loading' } }
-    })
-    if (!shouldFetch) return
-    try {
-      const res = await fetch('/api/answer-score', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ date: datePart, promptId: kpid, answer: name }),
-      })
-      if (!res.ok) throw new Error('score failed')
-      const data = await res.json()
-      setScores(prev => ({ ...prev, [name]: { status: 'done', score: data.score ?? null } }))
-    } catch {
-      setScores(prev => ({ ...prev, [name]: { status: 'error' } }))
+  const tiers = TIER_ORDER.map(tier => {
+    // Podmates who gave the same answer share a chip.
+    const pod = new Map<string, { name: string; players: PodAnswer[] }>()
+    for (const a of podAnswers) {
+      if (!a.answer || TIER_POINTS[a.score ?? 0] !== tier) continue
+      const key = a.answer.toLowerCase()
+      if (!pod.has(key)) pod.set(key, { name: a.answer, players: [] })
+      pod.get(key)!.players.push(a)
     }
-  }, [datePart, kpid])
+    const inTier = examples.filter(a => a.score === tier)
+    return {
+      tier,
+      pod: [...pod.values()],
+      others: inTier.filter(a => !said.has(a.name.toLowerCase())).slice(0, EXAMPLES_PER_TIER),
+      quip: tier === 100 && inTier.length === 1 ? inTier[0].quip : undefined,
+    }
+  }).filter(t => t.pod.length + t.others.length > 0)
 
-  if (bank?.status === 'error') {
-    return <button className="kp-btn-cyan" onClick={onRetry}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
-  }
-  if (!answers) return <p style={noteStyle}>LOADING ANSWERS...</p>
-  if (answers.length === 0) return <p style={noteStyle}>ANSWER BANK UNAVAILABLE</p>
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / ANSWERS_PER_PAGE))
-  const safePage = Math.min(page, totalPages - 1)
-  const start = safePage * ANSWERS_PER_PAGE
-  const pageItems = filtered.slice(start, start + ANSWERS_PER_PAGE)
-
-  const pagerStyle = (disabled: boolean) => ({
-    fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', letterSpacing: '0.06em',
-    textTransform: 'uppercase' as const, padding: '3px 10px', background: '#0b1526',
-    color: disabled ? '#3a4a60' : '#4de3ff', border: 'none',
-    boxShadow: '0 0 0 1px #1b3050', cursor: disabled ? 'default' : 'pointer',
-  })
+  const chip = { display: 'inline-block', padding: '3px 8px', fontSize: '16px', lineHeight: 1.2, overflowWrap: 'anywhere' } as const
 
   return (
-    <>
-      <input
-        className="kp-input"
-        placeholder="SEARCH ANSWERS..."
-        value={search}
-        onChange={(e) => onSearch(e.target.value)}
-        style={{ marginBottom: '8px', fontSize: '16px' }}
-      />
-      <p style={{ ...noteStyle, fontSize: '13px', marginBottom: '10px' }}>CLICK AN ANSWER TO SEE ITS SCORE</p>
-
-      {filtered.length === 0 ? (
-        <p style={noteStyle}>NO MATCHING ANSWERS</p>
-      ) : (
-        <>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-            {pageItems.map(a => {
-              const isMine = a.name.toLowerCase() === mine
-              const sc = scores[a.name]
-              const pts = sc?.status === 'done' && sc.score != null ? (TIER_POINTS[sc.score] ?? sc.score) : null
-              const label = pts != null ? (TIER_LABELS[pts] ?? '') : null
-              const color = pts != null ? (TIER_COLORS[pts] ?? '#7d93b8') : null
-              return (
-                <button
-                  key={a.name}
-                  onClick={() => scoreAnswer(a.name)}
-                  style={{
-                    fontFamily: 'var(--font-vt323), monospace', fontSize: '14px', letterSpacing: '0.03em',
-                    textTransform: 'uppercase', padding: '3px 8px', cursor: 'pointer',
-                    display: 'inline-flex', alignItems: 'center', gap: '6px', border: 'none',
-                    background: isMine ? '#0d2a2a' : '#0b1526',
-                    color: color ?? (isMine ? '#4de3ff' : '#cdd9ee'),
-                    boxShadow: color ? `0 0 0 1px ${color}80` : (isMine ? '0 0 0 1px #4de3ff40' : '0 0 0 1px #1b3050'),
-                  }}
-                >
-                  <span>{a.name}</span>
-                  {sc?.status === 'loading' && <span style={{ color: '#7d93b8' }}>…</span>}
-                  {sc?.status === 'error' && <span style={{ color: '#7d93b8' }}>?</span>}
-                  {sc?.status === 'done' && (pts != null
-                    ? <span style={{ color: color ?? undefined }}>+{pts} {(label ?? '').toUpperCase()}</span>
-                    : <span style={{ color: '#7d93b8' }}>+0</span>)}
-                </button>
-              )
-            })}
-          </div>
-          {filtered.length > ANSWERS_PER_PAGE && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '10px' }}>
-              <button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={safePage === 0} style={pagerStyle(safePage === 0)}>◂ PREV</button>
-              <span style={{ ...noteStyle, fontSize: '13px' }}>
-                {start + 1}–{Math.min(filtered.length, start + ANSWERS_PER_PAGE)} OF {filtered.length.toLocaleString()}
-              </span>
-              <button onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1} style={pagerStyle(safePage >= totalPages - 1)}>NEXT ▸</button>
+    <div>
+      <p style={{ ...noteStyle, marginBottom: '6px' }}>FROM THE DEEP</p>
+      {tiers.map(({ tier, pod, others, quip }) => {
+        return (
+          <div
+            key={tier}
+            style={{
+              display: 'flex', gap: '12px', padding: '10px', marginBottom: '4px',
+              background: '#0b1526',
+              fontFamily: 'var(--font-vt323), monospace', letterSpacing: '0.04em', textTransform: 'uppercase',
+            }}
+          >
+            <div style={{ width: '72px', flexShrink: 0, color: '#7d93b8', lineHeight: 1.1 }}>
+              <div style={{ fontSize: '18px' }}>+{tier}</div>
+              <div style={{ fontSize: '13px' }}>{TIER_LABELS[tier]}</div>
             </div>
-          )}
-        </>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 6px' }}>
+                {pod.map(({ name, players }) => {
+                  const mine = players.some(p => p.userId === myUserId)
+                  return (
+                  <div key={name} style={{ maxWidth: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                    <span style={{ ...chip, ...(mine ? CHIP_COLORS.mine : CHIP_COLORS.pod) }}>{name}</span>
+                    <div style={{ fontSize: '13px', lineHeight: 1.2, marginTop: '3px', overflowWrap: 'anywhere' }}>
+                      {players.map((p, i) => (
+                        <span key={p.userId} style={{ color: p.userId === myUserId ? '#4de3ff' : '#e8f1ff' }}>{i > 0 && ', '}{p.nickname}</span>
+                      ))}
+                    </div>
+                  </div>
+                  )
+                })}
+                {others.map(a => (
+                  <span key={a.name} style={{ ...chip, ...CHIP_COLORS.other }}>{a.name}</span>
+                ))}
+              </div>
+              {quip && <div style={{ fontSize: '14px', lineHeight: 1.2, color: '#7d93b8', textTransform: 'none', marginTop: '6px' }}>{quip}</div>}
+            </div>
+          </div>
+        )
+      })}
+      {misses.length > 0 && (
+        <p style={{ ...noteStyle, fontSize: '14px', marginTop: '8px', overflowWrap: 'anywhere' }}>
+          NO SCORE: {misses.map(a => a.answer ? `${a.nickname} (${a.answer})` : a.nickname).join(', ')}
+        </p>
       )}
-    </>
+      {bank?.status === 'loading' && <p style={{ ...noteStyle, marginTop: '8px' }}>LOADING ANSWERS...</p>}
+      {bank?.status === 'error' && (
+        <button className="kp-btn-cyan" onClick={onRetry} style={{ marginTop: '12px' }}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
+      )}
+    </div>
   )
 }
 
@@ -591,6 +550,7 @@ function RoomGameScreen() {
   const [localRound, setLocalRound] = useState(1)
   const [myTotalScore, setMyTotalScore] = useState(0)
   const [completedLeaderboard, setCompletedLeaderboard] = useState<CompletedPlayer[]>([])
+  const [podAnswers, setPodAnswers] = useState<Record<number, PodAnswer[]>>({})
   const [isGameComplete, setIsGameComplete] = useState(false)
   const [expired, setExpired] = useState(false)
   const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
@@ -602,7 +562,6 @@ function RoomGameScreen() {
   const [postgameError, setPostgameError] = useState(false)
   const [viewNickname, setViewNickname] = useState<string | null>(null)
   const [answerBanks, setAnswerBanks] = useState<Record<string, AnswerBankState>>({})
-  const [answerSearch, setAnswerSearch] = useState<Record<number, string>>({})
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'done'>('idle')
   const [descentFromDepth, setDescentFromDepth] = useState(0)
   const [memberDepths, setMemberDepths] = useState<MemberDepthMarker[]>([])
@@ -649,20 +608,20 @@ function RoomGameScreen() {
 
     let query = supabase
       .from('submissions')
-      .select('user_id, round, score, users(nickname)')
+      .select('user_id, round, raw_answer, matched_answer, score, users(nickname)')
       .in('room_id', todayRoomIds)
     if (memberIds.length > 0) query = query.in('user_id', memberIds)
     const { data } = await query
 
     if (!data) return
 
-    const userMap: Record<string, { nickname: string; total: number; rounds: Set<number> }> = {}
+    const userMap: Record<string, { nickname: string; total: number; rounds: Map<number, { answer: string | null; score: number | null }> }> = {}
     ;(data as any[]).forEach((s: any) => {
       const uid = s.user_id
-      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Set() }
+      if (!userMap[uid]) userMap[uid] = { nickname: s.users?.nickname ?? '?', total: 0, rounds: new Map() }
       // Dedupe by round so a stray duplicate (or a second room) can't double-count.
       if (userMap[uid].rounds.has(s.round)) return
-      userMap[uid].rounds.add(s.round)
+      userMap[uid].rounds.set(s.round, { answer: s.matched_answer ?? s.raw_answer ?? null, score: s.score ?? null })
       if (s.score != null) userMap[uid].total += s.score
     })
 
@@ -676,6 +635,21 @@ function RoomGameScreen() {
       .map(({ nickname, total: pts }) => ({ nickname, total: pts }))
 
     setCompletedLeaderboard(completed)
+
+    // The same dives by round, for each prompt's FROM THE DEEP. A diver with no row
+    // for a round still gets an entry (no answer).
+    const byRound: Record<number, PodAnswer[]> = {}
+    for (let round = 1; round <= (currentRoom.prompt_ids ?? []).length; round++) {
+      byRound[round] = Object.entries(userMap)
+        .map(([userId, u]) => ({
+          userId,
+          nickname: u.nickname,
+          answer: u.rounds.get(round)?.answer ?? null,
+          score: u.rounds.get(round)?.score ?? null,
+        }))
+        .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    }
+    setPodAnswers(byRound)
   }, [])
 
   const loadRoundLeaderboard = useCallback(async (roundNum: number) => {
@@ -724,7 +698,7 @@ function RoomGameScreen() {
   }, [roomId])
 
   // The dive chart and per-round breakdown need only the player's own scores.
-  // Answer banks are megabytes per game, so they load separately (loadAnswerBank).
+  // Example answers load separately, when a prompt is opened (loadAnswerBank).
   const loadPostgame = useCallback(async () => {
     if (!room || !user) return
     setPostgameError(false)
@@ -1367,13 +1341,11 @@ function RoomGameScreen() {
 
                   {item.expanded && (
                     <div style={{ borderTop: '1px solid #1b3050', padding: '12px 14px' }}>
-                      <AnswerBank
+                      <FromTheDeep
                         bank={answerBanks[item.promptId]}
-                        search={answerSearch[item.round] ?? ''}
-                        onSearch={(q) => setAnswerSearch(prev => ({ ...prev, [item.round]: q }))}
                         onRetry={() => loadAnswerBank(item.promptId)}
-                        userAnswer={item.userAnswer}
-                        promptId={item.promptId}
+                        podAnswers={podAnswers[item.round] ?? []}
+                        myUserId={user?.id}
                       />
                     </div>
                   )}
