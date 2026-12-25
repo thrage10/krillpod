@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { fetchToday } from '@/lib/krillion/fetch'
+import { snapshotCurve } from '@/lib/krillion/snapshot-curve'
 import { getGameDate } from '@/lib/game-date'
 
 // Runs daily at 05:10 UTC, just after Krillion's 05:00 UTC reset.
@@ -46,7 +47,15 @@ export async function GET(req: Request) {
     errors.push(`today: ${e}`)
   }
 
-  return NextResponse.json({ date: today, upserted, errors })
+  // Best-effort: also snapshot the day's score curve. Never let this fail the run.
+  let curve = null
+  try {
+    curve = await snapshotCurve(supabase)
+  } catch (e) {
+    errors.push(`curve: ${e}`)
+  }
+
+  return NextResponse.json({ date: today, upserted, errors, curve })
 }
 
 function authorized(req: Request): boolean {

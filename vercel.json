@@ -6,13 +6,14 @@
       "path": "/api/cron/fetch-prompts",
       "requestMethod": "GET"
     },
-    "snapshot-curve": {
-      "schedule": "50 4 * * *",
-      "path": "/api/cron/snapshot-curve",
-      "requestMethod": "GET"
-    },
     "update-popularity": {
       "schedule": "0 9,12,15 * * *",
+      "timezone": "America/New_York",
+      "path": "/api/cron/update-popularity",
+      "requestMethod": "GET"
+    },
+    "update-popularity-late": {
+      "schedule": "50 23 * * *",
       "timezone": "America/New_York",
       "path": "/api/cron/update-popularity",
       "requestMethod": "GET"
