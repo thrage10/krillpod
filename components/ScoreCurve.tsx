@@ -102,7 +102,7 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
   const average = podAverage === null ? null : place('POD AVG', xOf(podAverage))
   const top = Math.min(0, ...placed.map(l => l.y - LABEL_H))
 
-  const better = curve.betterThan >= 99.5 ? curve.betterThan.toFixed(2) : curve.betterThan
+  const better = Math.round(curve.betterThan)
 
   return (
     <div style={{ marginBottom: '24px', fontFamily: 'var(--font-vt323), monospace' }}>
