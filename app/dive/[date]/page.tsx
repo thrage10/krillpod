@@ -777,7 +777,38 @@ function DiveScreen() {
             }
             {/* Answer zone — timer + input kept directly under the prompt so */}
             {/* prompt, timer and input stay visible together, keyboard up or down. */}
-            {fuzzyPending ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {noMatchText && (
+                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
+                  NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+                <input
+                  ref={inputRef}
+                  className="kp-input"
+                  placeholder="type one answer..."
+                  value={answer}
+                  onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value; if (noMatchText) setNoMatchText(null) }}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+                  disabled={submitting}
+                  autoFocus
+                  style={{ flex: 1, width: 'auto', margin: 0, fontSize: '20px', padding: '8px 12px 6px' }}
+                />
+                <button
+                  className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
+                  onClick={handleSubmit}
+                  disabled={!answer.trim() || submitting}
+                  style={{ width: 'auto', flexShrink: 0, padding: '8px 18px 6px', fontSize: '20px' }}
+                >
+                  {submitting ? '...' : 'DIVE'}
+                </button>
+              </div>
+            </div>
+            {/* Fuzzy-match confirmation pops up below the answer zone, leaving the */}
+            {/* timer, input and submit in place. */}
+            {fuzzyPending && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
                 DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
@@ -833,38 +864,7 @@ function DiveScreen() {
                 </button>
               </div>
             </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {noMatchText && (
-                <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
-                  NO MATCH FOR "{noMatchText}" — TRY AGAIN
-                </div>
-              )}
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
-                <input
-                  ref={inputRef}
-                  className="kp-input"
-                  placeholder="type one answer..."
-                  value={answer}
-                  onChange={(e) => { setAnswer(e.target.value); answerRef.current = e.target.value; if (noMatchText) setNoMatchText(null) }}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                  disabled={submitting}
-                  autoFocus
-                  style={{ flex: 1, width: 'auto', margin: 0, fontSize: '20px', padding: '8px 12px 6px' }}
-                />
-                <button
-                  className={`kp-btn-pink${submitting ? ' kp-btn-scanning' : ''}`}
-                  onClick={handleSubmit}
-                  disabled={!answer.trim() || submitting}
-                  style={{ width: 'auto', flexShrink: 0, padding: '8px 18px 6px', fontSize: '20px' }}
-                >
-                  {submitting ? '...' : 'DIVE'}
-                </button>
-              </div>
-            </div>
-          )
-            }
+            )}
             </>
           ) : (
             <>
