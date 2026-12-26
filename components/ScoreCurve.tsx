@@ -32,14 +32,15 @@ export type PodScore = { userId: string; nickname: string; total: number; isMe: 
 // the pod and the pod's average marked on the same curve. Renders nothing if the curve
 // can't be loaded (e.g. a past day with no snapshot). `date` picks the day; omitted means today.
 export default function ScoreCurve({ score, label, pod, podAverage, date }: {
-  score: number; label: string; pod: PodScore[]; podAverage: number | null; date?: string
+  score?: number; label?: string; pod: PodScore[]; podAverage: number | null; date?: string
 }) {
   const [curve, setCurve] = useState<Curve | null>(null)
   const isToday = !date || date === getGameDate()
+  const hasScore = typeof score === 'number'
 
   useEffect(() => {
     let live = true
-    fetch(`/api/score-curve?score=${score}${date ? `&date=${date}` : ''}`)
+    fetch(`/api/score-curve?score=${score ?? 0}${date ? `&date=${date}` : ''}`)
       .then(res => (res.ok ? res.json() : null))
       .then(data => { if (live) setCurve(data) })
       .catch(() => {})
@@ -76,8 +77,8 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
     const t = (px - x0) / (x1 - x0), u = 1 - t, third = (x1 - x0) / 3
     return u ** 3 * y0 + 3 * u * u * t * (y0 + slope[n - 1] * third) + 3 * u * t * t * (y1 - slope[n] * third) + t ** 3 * y1
   }
-  const x = xOf(score)
-  const y = yAt(x)
+  const x = hasScore ? xOf(score as number) : 0
+  const y = hasScore ? yAt(x) : 0
 
   // Pod names sit above the curve, each moved up until it clears the line and the
   // names already placed.
@@ -93,7 +94,7 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
     return { name, dotX, dotY: yAt(dotX), textX, textY }
   }
   // The focused player's own label is placed first, so it sits closest to the curve.
-  const mine = place(label, x)
+  const mine = hasScore ? place(label ?? '', x) : null
   const markers = [...pod].sort((a, b) => a.total - b.total).map(p => ({
     ...p,
     ...place(p.isMe ? 'YOU' : p.nickname.toUpperCase(), xOf(p.total)),
@@ -106,7 +107,7 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
 
   return (
     <div style={{ marginBottom: '24px', fontFamily: 'var(--font-vt323), monospace' }}>
-      <svg viewBox={`0 ${top} ${W} ${104 - top}`} role="img" aria-label={`Better than ${better}% of ${isToday ? "today's" : "that day's"} Krillion players`} style={{ display: 'block', width: '100%' }}>
+      <svg viewBox={`0 ${top} ${W} ${104 - top}`} role="img" aria-label={hasScore ? `Better than ${better}% of ${isToday ? "today's" : "that day's"} Krillion players` : `${isToday ? "Today's" : "That day's"} Krillion score distribution`} style={{ display: 'block', width: '100%' }}>
         <defs>
           <linearGradient id="curve-fill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#4de3ff" stopOpacity="0.5" />
@@ -116,7 +117,7 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
         </defs>
         {/* Everyone, with the part this score beat filled in brighter */}
         <path d={area} fill="url(#curve-fill)" opacity="0.3" />
-        <path d={area} fill="url(#curve-fill)" clipPath="url(#curve-beaten)" />
+        {hasScore && <path d={area} fill="url(#curve-fill)" clipPath="url(#curve-beaten)" />}
         <path d={line} fill="none" stroke="#4de3ff" strokeWidth="1.4" strokeOpacity="0.8" />
         <line x1="0" y1={BASE} x2={W} y2={BASE} stroke="#1b3050" />
         {TICKS.map(s => (
@@ -143,14 +144,20 @@ export default function ScoreCurve({ score, label, pod, podAverage, date }: {
             </g>
           )
         })}
-        <line x1={x} y1={y} x2={x} y2={BASE} stroke="#ff5d8f" strokeWidth="1.6" />
-        <line x1={x} y1={y} x2={mine.textX} y2={mine.textY + 2} stroke="#ff5d8f" strokeWidth="0.8" strokeOpacity="0.6" />
-        <circle cx={x} cy={y} r="3" fill="#ff5d8f" />
-        <text x={mine.textX} y={mine.textY} fontSize="11" fill="#ff5d8f" textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{label}</text>
+        {hasScore && mine && (
+          <>
+            <line x1={x} y1={y} x2={x} y2={BASE} stroke="#ff5d8f" strokeWidth="1.6" />
+            <line x1={x} y1={y} x2={mine.textX} y2={mine.textY + 2} stroke="#ff5d8f" strokeWidth="0.8" strokeOpacity="0.6" />
+            <circle cx={x} cy={y} r="3" fill="#ff5d8f" />
+            <text x={mine.textX} y={mine.textY} fontSize="11" fill="#ff5d8f" textAnchor="middle" stroke="#050a14" strokeWidth="3" paintOrder="stroke">{label}</text>
+          </>
+        )}
       </svg>
-      <p style={{ color: '#4de3ff', fontSize: '17px', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
-        Better than {better}% of {isToday ? 'today' : 'that day'}&apos;s players
-      </p>
+      {hasScore && (
+        <p style={{ color: '#4de3ff', fontSize: '17px', letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '4px' }}>
+          Better than {better}% of {isToday ? 'today' : 'that day'}&apos;s players
+        </p>
+      )}
     </div>
   )
 }

@@ -31,17 +31,16 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
             {whose} SCORE: <span className="kp-pink">{player.total} PTS</span>
           </p>
         )}
-        {/* Today comes live from Krillion; past days read the daily snapshot, and
-            render nothing if that day was never snapshotted. */}
-        {player && (
-          <ScoreCurve
-            score={player.total}
-            label={isMine ? 'YOU' : player.nickname.toUpperCase()}
-            pod={day.players.filter(p => p !== player).map(p => ({ ...p, isMe: p.userId === myUserId }))}
-            podAverage={average}
-            date={day.date}
-          />
-        )}
+        {/* The curve is the day's whole-population distribution, so it shows even when
+            the viewer didn't play that day. Today comes live from Krillion; past days
+            read the daily snapshot and render nothing only if never snapshotted. */}
+        <ScoreCurve
+          score={player ? player.total : undefined}
+          label={player ? (isMine ? 'YOU' : player.nickname.toUpperCase()) : undefined}
+          pod={(player ? day.players.filter(p => p !== player) : day.players).map(p => ({ ...p, isMe: p.userId === myUserId }))}
+          podAverage={average}
+          date={day.date}
+        />
       </div>
       {table}
       <div className="max-w-md mx-auto">
