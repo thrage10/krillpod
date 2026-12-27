@@ -35,8 +35,8 @@ export function podMessages(
     for (const { user_id } of group_members) {
       if (user_id === finisher.id || messages.has(user_id)) continue
       messages.set(user_id, {
-        title: everyone ? `${name}: everyone has dived` : `${name}: ${done} of ${size} have dived`,
-        body: everyone ? `${finisher.nickname} finished last. See the recap.` : `${finisher.nickname} just finished`,
+        title: `${name}: ${finisher.nickname} completed their dive`,
+        body: everyone ? `${done}/${size} done. See the recap!` : `${done}/${size} done today`,
         url: `/group/${invite_code}`,
         // Same tag all day, so each finish replaces the last notification. Only the
         // final one alerts again.
