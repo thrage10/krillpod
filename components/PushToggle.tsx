@@ -2,16 +2,17 @@
 
 import { useEffect, useState } from 'react'
 import InstallGuide from '@/components/InstallGuide'
-import { getPushState, turnOffPush, turnOnPush, type PushState } from '@/lib/push-client'
+import PushSettings, { PUSH_CHOICES } from '@/components/PushSettings'
+import { getPushState, turnOffPush, turnOnPush, type PushChoice, type PushState } from '@/lib/push-client'
 
-// Turns "a podmate finished" notifications on or off for this device. Renders nothing
-// where the browser can't do push. On an iPhone that hasn't installed the app yet, the
-// same button explains how to install it.
+// Turns "a podmate finished" notifications on for this device, then shows which ones
+// are on. Renders nothing where the browser can't do push. On an iPhone that hasn't
+// installed the app yet, the same button explains how to install it.
 export default function PushToggle({ userId }: { userId: string }) {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
+  const [open, setOpen] = useState<'guide' | 'settings' | null>(null)
 
   useEffect(() => {
     let live = true
@@ -21,15 +22,18 @@ export default function PushToggle({ userId }: { userId: string }) {
     return () => { live = false }
   }, [userId])
 
-  async function change(action: () => Promise<PushState>) {
+  async function choose(choice: PushChoice) {
     setBusy(true)
     setFailed(false)
-    try { setState(await action()) } catch { setFailed(true) } finally { setBusy(false) }
+    try {
+      setState(choice === 'off' ? await turnOffPush() : await turnOnPush(userId, choice))
+    } catch { setFailed(true) } finally { setBusy(false) }
   }
 
   if (!state || state === 'unsupported') return null
 
   const note = 'kp-drift uppercase tracking-wider text-lg'
+  const choice = state === 'all' || state === 'beaten' ? state : 'off'
   return (
     <div className="mb-8 text-center">
       {state === 'blocked' && (
@@ -39,23 +43,25 @@ export default function PushToggle({ userId }: { userId: string }) {
         <button
           className="kp-btn-cyan"
           disabled={busy}
-          onClick={() => (state === 'needs-install' ? setGuideOpen(true) : change(() => turnOnPush(userId)))}
+          onClick={() => (state === 'needs-install' ? setOpen('guide') : choose('all'))}
         >
           {busy ? 'TURNING ON...' : 'NOTIFY ME WHEN MY POD DIVES'}
         </button>
       )}
-      {state === 'on' && (
+      {choice !== 'off' && (
         <button
           className={`${note} cursor-pointer`}
           style={{ background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace' }}
-          disabled={busy}
-          onClick={() => change(async () => { await turnOffPush(); return 'off' })}
+          onClick={() => { setFailed(false); setOpen('settings') }}
         >
-          NOTIFICATIONS ON · TURN OFF
+          NOTIFICATIONS: <span className="kp-cyan">{PUSH_CHOICES.find(c => c.value === choice)?.title}</span> ▸
         </button>
       )}
-      {guideOpen && <InstallGuide onClose={() => setGuideOpen(false)} />}
-      {failed && <p className="kp-pink tracking-wider text-lg mt-2">THAT DIDN&apos;T WORK. TRY AGAIN.</p>}
+      {failed && open !== 'settings' && <p className="kp-pink tracking-wider text-lg mt-2">THAT DIDN&apos;T WORK. TRY AGAIN.</p>}
+      {open === 'guide' && <InstallGuide onClose={() => setOpen(null)} />}
+      {open === 'settings' && (
+        <PushSettings choice={choice} busy={busy} failed={failed} onChoose={choose} onClose={() => setOpen(null)} />
+      )}
     </div>
   )
 }

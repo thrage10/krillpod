@@ -125,6 +125,8 @@ function GroupScreen() {
   const selectedId = playerId ?? me?.userId
   const memberTable = <GroupMembers members={members} myUserId={user?.id} />
 
+  const pushToggle = user && <PushToggle userId={user.id} />
+
   const select = (userId: string) => {
     const next = new URLSearchParams(params)
     if (userId === user?.id) next.delete('player')
@@ -181,15 +183,12 @@ function GroupScreen() {
             total={me?.total ?? 0}
             onOpen={() => router.push(`/dive/${day.date}`)}
           />
+          {pushToggle}
           {memberTable}
         </div>
       )}
 
-      {isToday && user && (
-        <div className="max-w-md mx-auto">
-          <PushToggle userId={user.id} />
-        </div>
-      )}
+      {showRecap && isToday && pushToggle && <div className="max-w-md mx-auto">{pushToggle}</div>}
 
       {isToday && pastDates.length > 0 && (
         <div className="max-w-md mx-auto">

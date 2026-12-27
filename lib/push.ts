@@ -49,6 +49,16 @@ export function podMessages(
   return messages
 }
 
+// What one device gets, or null if this dive isn't one it asked about. `theirTotal` is
+// undefined until its player has finished their own dive.
+export function messageFor(
+  message: PushMessage, notifyWhen: string, theirTotal: number | undefined, finisher: { nickname: string; total: number },
+): PushMessage | null {
+  if (notifyWhen !== 'beaten') return message
+  if (theirTotal === undefined || theirTotal >= finisher.total) return null
+  return { ...message, title: `${finisher.nickname} beat you: ${finisher.total}`, renotify: true }
+}
+
 // Tell a player's podmates they've finished the day's dive. Never throws: a failed
 // notification must not affect the dive.
 export async function notifyPod(userId: string, date: string, rounds: number): Promise<void> {
@@ -71,19 +81,21 @@ export async function notifyPod(userId: string, date: string, rounds: number): P
 
     const [dives, subscriptions] = await Promise.all([
       supabase.from('dives').select('user_id, total').eq('prompt_date', date).gte('rounds', rounds).in('user_id', podIds),
-      supabase.from('push_subscriptions').select('endpoint, user_id, p256dh, auth').in('user_id', podIds).neq('user_id', userId),
+      supabase.from('push_subscriptions').select('endpoint, user_id, p256dh, auth, notify_when').in('user_id', podIds).neq('user_id', userId),
     ])
     if (dives.error) throw dives.error
     if (subscriptions.error) throw subscriptions.error
-    const finished = new Set(dives.data.map(d => d.user_id as string))
-    const mine = dives.data.find(d => d.user_id === userId)
-    if (!mine) return
+    const totals = new Map(dives.data.map(d => [d.user_id as string, d.total as number]))
+    const total = totals.get(userId)
+    if (total === undefined) return
+    const finisher = { id: userId, nickname: user.data.nickname as string, total }
 
-    const messages = podMessages(groups, finished, { id: userId, nickname: user.data.nickname, total: mine.total }, date)
+    const messages = podMessages(groups, new Set(totals.keys()), finisher, date)
     const vapidDetails = { subject: process.env.VAPID_SUBJECT || 'mailto:push@example.com', publicKey, privateKey }
     const gone: string[] = []
-    await Promise.all(subscriptions.data.map(async ({ endpoint, user_id, p256dh, auth }) => {
-      const message = messages.get(user_id)
+    await Promise.all(subscriptions.data.map(async ({ endpoint, user_id, p256dh, auth, notify_when }) => {
+      const podMessage = messages.get(user_id)
+      const message = podMessage && messageFor(podMessage, notify_when, totals.get(user_id), finisher)
       if (!message) return
       try {
         await sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(message), { TTL: 6 * 3600, timeout: 10_000, vapidDetails })

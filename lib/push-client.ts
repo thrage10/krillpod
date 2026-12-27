@@ -1,18 +1,22 @@
 // Browser side of push notifications: turning them on and off for this device.
-export type PushState = 'on' | 'off' | 'blocked' | 'needs-install' | 'unsupported'
+// 'all' is every finished dive; 'beaten' is only when someone tops your score.
+export type PushChoice = 'all' | 'beaten' | 'off'
+export type PushState = PushChoice | 'blocked' | 'needs-install' | 'unsupported'
 
 function applicationServerKey() {
   const base64 = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!.replace(/-/g, '+').replace(/_/g, '/')
   return Uint8Array.from(atob(base64), c => c.charCodeAt(0))
 }
 
-async function save(userId: string, subscription: PushSubscription) {
+// Without a choice, keeps the one already saved. Returns the choice now in force.
+async function save(userId: string, subscription: PushSubscription, choice?: PushChoice): Promise<PushChoice> {
   const res = await fetch('/api/push/subscribe', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ userId, subscription }),
+    body: JSON.stringify({ userId, subscription, choice }),
   })
   if (!res.ok) throw new Error(`subscribe ${res.status}`)
+  return (await res.json()).choice
 }
 
 // Where this device stands. If it's already on, saves it again so the server's copy
@@ -29,33 +33,32 @@ export async function getPushState(userId: string): Promise<PushState> {
   if (Notification.permission === 'denied') return 'blocked'
   const subscription = await registration.pushManager.getSubscription()
   if (!subscription) return 'off'
-  await save(userId, subscription)
-  return 'on'
+  return save(userId, subscription)
 }
 
-// Call straight from a tap, or iPhones won't show the permission prompt.
-export async function turnOnPush(userId: string): Promise<PushState> {
+// Turns notifications on, or changes which ones an already subscribed device gets. Call straight from a tap, or iPhones won't show the permission prompt.
+export async function turnOnPush(userId: string, choice: PushChoice): Promise<PushState> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off'
   const registration = await navigator.serviceWorker.ready
-  const subscription = await registration.pushManager.subscribe({
+  const existing = await registration.pushManager.getSubscription()
+  const subscription = existing ?? await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: applicationServerKey(),
   })
   try {
-    await save(userId, subscription)
+    return await save(userId, subscription, choice)
   } catch (e) {
-    await subscription.unsubscribe()
+    if (!existing) await subscription.unsubscribe()
     throw e
   }
-  return 'on'
 }
 
-export async function turnOffPush(): Promise<void> {
-  if (!('serviceWorker' in navigator)) return
+export async function turnOffPush(): Promise<'off'> {
+  if (!('serviceWorker' in navigator)) return 'off'
   const registration = await navigator.serviceWorker.getRegistration('/')
   const subscription = await registration?.pushManager?.getSubscription()
-  if (!subscription) return
+  if (!subscription) return 'off'
   const { endpoint } = subscription
   // Unsubscribing alone stops delivery; the row is cleaned up on the next send if this fails.
   await subscription.unsubscribe()
@@ -65,4 +68,5 @@ export async function turnOffPush(): Promise<void> {
     body: JSON.stringify({ endpoint }),
     keepalive: true,
   })
+  return 'off'
 }
