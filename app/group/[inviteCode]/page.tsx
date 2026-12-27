@@ -15,6 +15,7 @@ import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
 import GroupMembers, { type Member } from '@/components/GroupMembers'
 import KrillLogo from '@/components/KrillLogo'
+import { usePush } from '@/components/PushProvider'
 import ScoreTable from '@/components/ScoreTable'
 import TodaysDive from '@/components/TodaysDive'
 import { answeredCount, fetchDay, type Day } from '@/lib/day'
@@ -23,6 +24,7 @@ import { getLocalUser } from '@/lib/identity'
 import { createClient } from '@/lib/supabase/client'
 
 const MAX_PAST_GAMES = 10
+const POD_NAME = { color: '#ff5d8f', textShadow: '0 0 20px #ff5d8f4d', overflowWrap: 'anywhere' } as const
 
 type GroupView = { name: string; members: Member[]; pastDates: string[]; day: Day; isToday: boolean }
 
@@ -77,6 +79,7 @@ function GroupScreen() {
   const [view, setView] = useState<GroupView | null>(null)
   const [failed, setFailed] = useState(false)
   const user = getLocalUser()
+  const push = usePush()
 
   const load = useCallback(async () => {
     try {
@@ -122,6 +125,9 @@ function GroupScreen() {
   // The recap gives away today's answers, so it waits until your own dive is finished.
   const showRecap = !isToday || (day.prompts.length > 0 && answered >= day.prompts.length)
   const selectedId = playerId ?? me?.userId
+  // Your dive is in and someone else's isn't: the moment hearing about it is useful.
+  const offerPush = isToday && push.undecided
+    && members.some(m => answeredCount(day.players.find(p => p.userId === m.userId)) < day.prompts.length)
   const memberTable = <GroupMembers members={members} myUserId={user?.id} />
 
   const select = (userId: string) => {
@@ -135,21 +141,21 @@ function GroupScreen() {
 
   return (
     <main className="min-h-screen p-6">
-      <div className="max-w-md mx-auto">
+      <div className="kp-column">
         <BackChevron
           label={isToday ? 'My groups' : 'Back to today'}
           onClick={() => router.push(isToday ? '/group' : `/group/${inviteCode}`)}
         />
         {showRecap ? (
-          <div className={isToday ? 'mb-2' : 'mb-6'}>
-            <h1 className="kp-pink text-4xl tracking-widest uppercase" style={{ textShadow: '0 0 20px #ff5d8f4d', overflowWrap: 'anywhere' }}>{name}</h1>
+          <div className={`mt-4 ${isToday ? 'mb-2' : 'mb-6'}`}>
+            <h1 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h1>
             {!isToday && <p className="kp-cyan tracking-wider uppercase text-xl">{formatDate(day.date)}</p>}
           </div>
         ) : (
-          <div className="text-center mb-8">
+          <div className="text-center mt-6 mb-8">
             <div className="flex justify-center mb-3"><KrillLogo size={1} /></div>
             <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
-            <h2 className="kp-cyan text-3xl tracking-wider uppercase" style={{ textShadow: '0 0 20px #4de3ff4d' }}>{name}</h2>
+            <h2 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h2>
           </div>
         )}
       </div>
@@ -168,12 +174,15 @@ function GroupScreen() {
               myUserId={user?.id}
               selectedId={selectedId}
               onSelect={select}
+              action={offerPush && (
+                <button className="kp-cyan uppercase tracking-widest text-base cursor-pointer" style={{ padding: '12px 0', margin: '-12px -0.1em -12px 0' }} onClick={push.openSettings}>NOTIFY ME</button>
+              )}
             />
           }
           members={memberTable}
         />
       ) : (
-        <div className="max-w-md mx-auto">
+        <div className="kp-column">
           <TodaysDive
             prompts={day.prompts.length}
             answered={answered}
@@ -185,7 +194,7 @@ function GroupScreen() {
       )}
 
       {isToday && pastDates.length > 0 && (
-        <div className="max-w-md mx-auto">
+        <div className="kp-column">
           <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
           <div className="flex flex-col gap-2">
             {pastDates.map(d => (

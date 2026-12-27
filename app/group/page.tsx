@@ -11,8 +11,7 @@ import { Suspense } from 'react'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import posthog from 'posthog-js'
-import { getLocalUser, syncLocalUser, clearLocalUser } from '@/lib/identity'
+import { getLocalUser, syncLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
 import type { Group } from '@/lib/types'
 import TodaysDive, { type DiveStatus } from '@/components/TodaysDive'
@@ -92,37 +91,19 @@ function HomeScreen() {
   const diveFinished = dive.prompts > 0 && dive.answered >= dive.prompts
 
   return (
-    <main className="min-h-screen p-6 max-w-md mx-auto">
+    <main className="min-h-screen p-6">
+      <div className="kp-column">
       {/* Branding header */}
-      <div className="text-center mb-10 mt-6">
+      <div className="text-center mb-10 mt-14">
         <div className="flex justify-center mb-4">
           <KrillLogo size={1} />
         </div>
         <h1 className="kp-title text-7xl mb-2">KRILLPOD</h1>
       </div>
 
-      <div className="flex items-center justify-between mb-4">
-        <p className="uppercase tracking-widest text-base" style={{ color: '#ffffff' }}>
-          HEY, {user?.nickname?.toUpperCase()}
-        </p>
-        <button
-          onClick={() => { posthog.capture('user_switched'); clearLocalUser(); router.replace('/') }}
-          style={{
-            background: '#101d33',
-            border: 'none',
-            fontFamily: 'var(--font-vt323), monospace',
-            fontSize: '15px',
-            letterSpacing: '0.08em',
-            color: '#e8f1ff',
-            cursor: 'pointer',
-            padding: '6px 14px 5px',
-            textTransform: 'uppercase',
-            boxShadow: '0 0 0 2px #050a14, 0 0 0 4px #ffffff, 0 3px 0 4px #1a0a30, 0 0 14px #ffffff4d',
-          }}
-        >
-          SWITCH USER
-        </button>
-      </div>
+      <p className="uppercase tracking-widest text-base mb-4" style={{ color: '#ffffff' }}>
+        HEY, {user?.nickname?.toUpperCase()}
+      </p>
 
       {/* Hide the dive card once today's dive is finished — no recap needed here */}
       {!diveFinished && (
@@ -130,7 +111,7 @@ function HomeScreen() {
       )}
 
       {groups.length > 0 ? (
-        <div style={{ border: `2px solid ${diveFinished ? '#ff4444' : '#4dff88'}`, boxShadow: `0 0 20px ${diveFinished ? '#ff444420' : '#4dff8820'}`, padding: '14px', marginBottom: '24px' }}>
+        <div style={{ border: `2px solid ${diveFinished ? '#ff4444' : '#4dff88'}`, boxShadow: `0 0 20px ${diveFinished ? '#ff444420' : '#4dff8820'}`, padding: '20px', marginBottom: '32px' }}>
           <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: diveFinished ? '#ff4444' : '#4dff88', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '10px' }}>MY GROUPS</p>
           <div className="flex flex-col gap-3">
             {groups.map((g) => (
@@ -169,7 +150,7 @@ function HomeScreen() {
 
       <div className="flex flex-col gap-3">
         {/* JOIN — neon blue */}
-        <div style={{ border: '2px solid #4de3ff', boxShadow: '0 0 20px #4de3ff20', padding: '14px 14px 12px' }}>
+        <div style={{ border: '2px solid #4de3ff', boxShadow: '0 0 20px #4de3ff20', padding: '20px' }}>
           <p style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '13px', color: '#4de3ff', letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: '8px' }}>
             JOIN AN EXISTING GROUP
           </p>
@@ -216,9 +197,13 @@ function HomeScreen() {
         </div>
 
         {/* CREATE */}
-        <button className="kp-btn-purple" onClick={() => router.push('/group/new')}>
-          CREATE A NEW GROUP
-        </button>
+        {/* The button's outline is drawn 6px outside it */}
+        <div className="px-1.5">
+          <button className="kp-btn-purple" onClick={() => router.push('/group/new')}>
+            CREATE A NEW GROUP
+          </button>
+        </div>
+      </div>
       </div>
     </main>
   )

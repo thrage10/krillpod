@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Day, DayPlayer } from '@/lib/day'
 import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 
@@ -7,13 +8,15 @@ import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 // name" column on mobile, split player/TOTAL on desktop (toggled with Tailwind
 // hidden/lg:table-cell, no JS). border-collapse must be `separate` for sticky
 // cells to work in Safari/Chrome; fixed widths give known `left`s.
-export default function ScoreTable({ title, day, members, myUserId, selectedId, onSelect }: {
+export default function ScoreTable({ title, day, members, myUserId, selectedId, onSelect, action }: {
   title: string
   day: Day
   members: { userId: string; nickname: string }[]
   myUserId: string | undefined
   selectedId: string | undefined
   onSelect: (userId: string) => void
+  /** Sits at the other end of the title's line. */
+  action?: ReactNode
 }) {
   const played = new Set(day.players.map(p => p.userId))
   const rows = [
@@ -27,8 +30,11 @@ export default function ScoreTable({ title, day, members, myUserId, selectedId, 
   const MERGED_W = 104
 
   return (
-    <div className="mb-8 max-w-4xl lg:max-w-6xl mx-auto">
-      <p className="kp-drift uppercase tracking-widest text-base mb-3">{title}</p>
+    <div className="kp-column mb-8 lg:max-w-6xl">
+      <div className="flex justify-between mb-3">
+        <p className="kp-drift uppercase tracking-widest text-base">{title}</p>
+        {action}
+      </div>
       <div style={{ background: '#050a14', boxShadow: '0 0 0 1px #1b3050' }}>
       <div className="kp-today-scroll">
         <table className="kp-today-table" style={{ borderCollapse: 'separate', borderSpacing: 0, fontFamily: 'var(--font-vt323), monospace', tableLayout: 'auto' }}>
