@@ -33,25 +33,26 @@ export default function PushToggle({ userId }: { userId: string }) {
   if (!state || state === 'unsupported') return null
 
   const note = 'kp-drift uppercase tracking-wider text-lg'
+  // One quiet line, padded so it's still easy to tap.
+  const line = { className: `${note} cursor-pointer px-3 py-2`, style: { background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace' } }
   const choice = state === 'all' || state === 'beaten' ? state : 'off'
   return (
-    <div className="mb-8 text-center">
+    <div className="-mt-4 mb-4 text-center">
       {state === 'blocked' && (
         <p className={note}>NOTIFICATIONS ARE BLOCKED. ALLOW THEM IN YOUR DEVICE SETTINGS.</p>
       )}
       {(state === 'off' || state === 'needs-install') && (
         <button
-          className="kp-btn-cyan"
+          {...line}
           disabled={busy}
           onClick={() => (state === 'needs-install' ? setOpen('guide') : choose('all'))}
         >
-          {busy ? 'TURNING ON...' : 'NOTIFY ME WHEN MY POD DIVES'}
+          <span className="kp-cyan">{busy ? 'TURNING ON...' : 'NOTIFY ME WHEN MY POD DIVES'}</span>
         </button>
       )}
       {choice !== 'off' && (
         <button
-          className={`${note} cursor-pointer`}
-          style={{ background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace' }}
+          {...line}
           onClick={() => { setFailed(false); setOpen('settings') }}
         >
           NOTIFICATIONS: <span className="kp-cyan">{PUSH_CHOICES.find(c => c.value === choice)?.title}</span> ▸
