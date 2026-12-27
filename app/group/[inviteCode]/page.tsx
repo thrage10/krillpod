@@ -15,6 +15,7 @@ import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
 import GroupMembers, { type Member } from '@/components/GroupMembers'
 import KrillLogo from '@/components/KrillLogo'
+import PushToggle from '@/components/PushToggle'
 import ScoreTable from '@/components/ScoreTable'
 import TodaysDive from '@/components/TodaysDive'
 import { answeredCount, fetchDay, type Day } from '@/lib/day'
@@ -181,6 +182,12 @@ function GroupScreen() {
             onOpen={() => router.push(`/dive/${day.date}`)}
           />
           {memberTable}
+        </div>
+      )}
+
+      {isToday && user && (
+        <div className="max-w-md mx-auto">
+          <PushToggle userId={user.id} />
         </div>
       )}
 

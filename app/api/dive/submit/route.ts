@@ -1,11 +1,12 @@
 // POST /api/dive/submit — score a player's answer by calling Krillion's live
 // scoring API, then record the submission. This live call (not the stored answer
 // bank) is what actually scores each answer during a game.
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getPostHogServer } from '@/lib/posthog-server'
 import { logToPostHog } from '@/lib/posthog-logger'
 import { getGameDate } from '@/lib/game-date'
+import { notifyPod } from '@/lib/push'
 
 const KRILLION_SUBMIT = 'https://krillion.io/api/submit'
 
@@ -101,6 +102,17 @@ export async function POST(req: Request) {
   const pointScore = isMatch && krillion!.score != null ? snapTierScore(krillion!.score) : null
   const matchedAnswer = isMatch ? (krillion!.answer ?? answerText) : null
 
+  // Saving the last round finishes the dive, unless it was already saved before.
+  const isLastRound = round >= prompts!.length
+  const { count: savedBefore } = isLastRound
+    ? await supabase
+        .from('submissions')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .eq('prompt_date', date)
+        .eq('round', round)
+    : { count: null }
+
   const { error } = await supabase
     .from('submissions')
     .upsert({
@@ -115,7 +127,8 @@ export async function POST(req: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const isLastRound = round >= prompts!.length
+  // Sent after the response, so the player never waits on it.
+  if (isLastRound && !savedBefore) after(() => notifyPod(userId, date, prompts!.length))
 
   const posthog = getPostHogServer()
   if (posthog) {

@@ -14,6 +14,7 @@ import { createClient } from '@/lib/supabase/client'
 import posthog from 'posthog-js'
 import { getLocalUser, syncLocalUser, clearLocalUser } from '@/lib/identity'
 import { getGameDate } from '@/lib/game-date'
+import { turnOffPush } from '@/lib/push-client'
 import type { Group } from '@/lib/types'
 import TodaysDive, { type DiveStatus } from '@/components/TodaysDive'
 import KrillLogo from '@/components/KrillLogo'
@@ -106,7 +107,7 @@ function HomeScreen() {
           HEY, {user?.nickname?.toUpperCase()}
         </p>
         <button
-          onClick={() => { posthog.capture('user_switched'); clearLocalUser(); router.replace('/') }}
+          onClick={() => { posthog.capture('user_switched'); turnOffPush().catch(() => {}); clearLocalUser(); router.replace('/') }}
           style={{
             background: '#101d33',
             border: 'none',
