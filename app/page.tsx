@@ -13,6 +13,10 @@ import posthog from 'posthog-js'
 import { syncLocalUser, createUser } from '@/lib/identity'
 import KrillLogo from '@/components/KrillLogo'
 
+// Runs before the first paint, which React can't. Only the server's copy is executable: React
+// warns about rendering real scripts in the browser, where this one isn't needed.
+const MARK_SIGNED_IN = `try{if(localStorage.getItem('krillpod_user'))document.documentElement.dataset.signedIn=''}catch{}`
+
 export default function LandingPage() {
   const router = useRouter()
   const [nickname, setNickname] = useState('')
@@ -22,6 +26,7 @@ export default function LandingPage() {
   useEffect(() => {
     syncLocalUser().then((user) => {
       if (user) router.replace('/group')
+      else delete document.documentElement.dataset.signedIn
     })
   }, [])
 
@@ -44,13 +49,18 @@ export default function LandingPage() {
   }
 
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-6">
+    <main className="kp-landing min-h-screen flex flex-col items-center justify-center p-6">
+      <script
+        type={typeof window === 'undefined' ? 'text/javascript' : 'text/plain'}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: MARK_SIGNED_IN }}
+      />
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-4">
           <KrillLogo size={1} />
         </div>
         <h1 className="kp-title text-7xl text-center mb-10">KRILLPOD</h1>
-        <div className="flex flex-col gap-4">
+        <div className="relative flex flex-col gap-4">
           <input
             className="kp-input"
             placeholder="NICKNAME"
@@ -60,8 +70,9 @@ export default function LandingPage() {
             maxLength={20}
             autoFocus
           />
+          {/* Sits in the gap above the form, so it doesn't push anything */}
           {error && (
-            <p className="kp-pink text-center tracking-wider text-lg">{error.toUpperCase()}</p>
+            <p className="kp-pink text-center tracking-wider text-lg absolute bottom-full inset-x-0 mb-1">{error.toUpperCase()}</p>
           )}
           <button
             className="kp-btn-pink"

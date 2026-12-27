@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import FromTheDeep, { type AnswerBankState } from '@/components/FromTheDeep'
 import { createClient } from '@/lib/supabase/client'
 import { answersByRound, type Day, type DayPlayer } from '@/lib/day'
-import { TIER_COLORS, TIER_LABELS, TIER_POINTS, type Answer } from '@/lib/types'
+import { MISS_COLOR, TIER_COLORS, TIER_LABELS, TIER_POINTS, type Answer } from '@/lib/types'
 
 // One player's dive, prompt by prompt. Opening a prompt shows everyone's answers.
 export default function DiveDetails({ day, player, title, myUserId }: {
@@ -19,7 +19,6 @@ export default function DiveDetails({ day, player, title, myUserId }: {
   async function loadBank(promptId: string) {
     if (requestedRef.current.has(promptId)) return
     requestedRef.current.add(promptId)
-    setBanks(prev => ({ ...prev, [promptId]: { status: 'loading' } }))
     const { data, error } = await createClient().from('prompts').select('answers').eq('id', promptId).single()
     if (error) requestedRef.current.delete(promptId) // allow a retry
     setBanks(prev => ({
@@ -33,7 +32,8 @@ export default function DiveDetails({ day, player, title, myUserId }: {
       <p className="kp-drift uppercase tracking-widest text-base mb-3">{title}</p>
       {day.prompts.map((prompt, i) => {
           const answer = player.rounds[i]
-          const expanded = !!open[prompt.id]
+          // Opens once its answers are in, so it unfolds in one go.
+          const expanded = open[prompt.id] && !!banks[prompt.id]
           const tierPts = TIER_POINTS[answer?.score ?? 0] ?? 0
           const tierLabel = TIER_LABELS[answer?.score ?? 0] ?? ''
           const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
@@ -42,8 +42,8 @@ export default function DiveDetails({ day, player, title, myUserId }: {
             <div key={prompt.id} style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', marginBottom: '8px' }}>
               <button
                 onClick={() => {
-                  if (!expanded) loadBank(prompt.id)
-                  setOpen(prev => ({ ...prev, [prompt.id]: !expanded }))
+                  if (!open[prompt.id]) loadBank(prompt.id)
+                  setOpen(prev => ({ ...prev, [prompt.id]: !prev[prompt.id] }))
                 }}
                 style={{
                   width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -76,16 +76,16 @@ export default function DiveDetails({ day, player, title, myUserId }: {
                     </>
                   ) : (
                     <>
-                      <span style={{ fontSize: '22px', color: '#7d93b8', letterSpacing: '0.04em' }}>
+                      <span style={{ fontSize: '22px', color: MISS_COLOR, letterSpacing: '0.04em' }}>
                         +0
                       </span>
-                      <span style={{ fontSize: '12px', color: '#7d93b8cc', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                      <span style={{ fontSize: '12px', color: MISS_COLOR, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
                         No Answer
                       </span>
                     </>
                   )}
                   <span style={{ fontSize: '14px', color: expanded ? '#4de3ff' : '#7d93b8', marginTop: '4px' }}>
-                    {expanded ? '▲' : '▼'}
+                    {expanded ? '▲' : open[prompt.id] ? '...' : '▼'}
                   </span>
                 </div>
               </button>

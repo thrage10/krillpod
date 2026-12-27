@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Dive states</title>
+<style>
+  :root { --w: 390; --h: 720; --s: .72 }
+  body { margin: 0; padding: 24px; background: #11151d; color: #dfe7f5; font: 14px/1.4 system-ui }
+  h1 { font-size: 20px; margin: 0 0 4px } h2 { font-size: 15px; margin: 32px 0 12px; color: #9fb0cc }
+  p { margin: 0; color: #9fb0cc; max-width: 80ch }
+  .row { display: flex; flex-wrap: wrap; gap: 24px 20px }
+  figure { margin: 0; width: calc(var(--w) * var(--s) * 1px) }
+  .f { height: calc(var(--h) * var(--s) * 1px); overflow: hidden; border-radius: 10px; outline: 1px solid #2b3548; background: #050a14 }
+  iframe { width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); border: 0; transform: scale(var(--s)); transform-origin: 0 0 }
+  figcaption { display: flex; gap: 10px; margin-bottom: 6px } figcaption b { flex: 1; font-weight: 600 }
+  a, button { color: #6fd6ff; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: none }
+</style>
+<h1>Dive screen, every state</h1>
+<p>These are the real page with a fake backend. Edit <code>app/dive/[date]/page.tsx</code> and they all update. Clocks are frozen until you press DESCEND.
+<a href="/">Play the app</a></p>
+<div id="out"></div>
+<script src="/__mock/states.js"></script>
+<script>
+  const today = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10) // the game day turns over at 05:00 UTC
+  for (const [group, states] of Object.entries(STATES)) {
+    const frames = Object.entries(states).map(([id, { name }]) => {
+      const url = `/dive/${today}?mock=${id}`
+      return `<figure id="${id}">
+        <figcaption><b>${name}</b><button onclick="this.closest('figure').querySelector('iframe').contentWindow.location.reload()">replay</button><a href="${url}" target="_blank">open</a></figcaption>
+        <div class="f"><iframe src="${url}" title="${name}"></iframe></div>
+      </figure>`
+    })
+    out.insertAdjacentHTML('beforeend', `<h2>${group}</h2><div class="row">${frames.join('')}</div>`)
+  }
+</script>

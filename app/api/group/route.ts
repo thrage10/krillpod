@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     .limit(1)
 
   if (existing && existing.length > 0) {
-    return NextResponse.json({ error: 'a group with that name already exists — try a different name' }, { status: 409 })
+    return NextResponse.json({ error: 'that group name is already taken' }, { status: 409 })
   }
 
   const { data: group, error } = await supabase

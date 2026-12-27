@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchToday } from '@/lib/krillion/fetch'
+import { KRILLION_URL } from '@/lib/krillion/site'
 import { getGameDate } from '@/lib/game-date'
 
 // Capture the current game day's Krillion score distribution into score_curves, so
@@ -14,7 +15,7 @@ export async function snapshotCurve(supabase: SupabaseClient): Promise<{ date: s
   const today = await fetchToday()
   if (today.date !== date) throw new Error(`krillion is on ${today.date}, expected ${date}`)
 
-  const res = await fetch('https://krillion.io/api/today/complete', {
+  const res = await fetch(`${KRILLION_URL}/api/today/complete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // score/record irrelevant — we only want the population distribution, and

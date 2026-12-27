@@ -29,6 +29,14 @@ body {
   .kp-column { width: 100%; max-width: 672px; margin-inline: auto; }
 }
 
+html {
+  /* Always leave room for the scrollbar, so a page growing past the screen doesn't slide sideways. */
+  scrollbar-gutter: stable;
+}
+
+/* Signed-in players are on their way to /group: don't flash the sign-in form at them. */
+[data-signed-in] .kp-landing { visibility: hidden; }
+
 /* TODAY'S GAME table. Narrow screens (phones): the table keeps its natural width
    and scrolls horizontally inside its box, with the player + TOTAL columns frozen.
    Desktop (lg+): the whole table fills the panel and nothing scrolls — prompt
@@ -177,7 +185,7 @@ body::before {
   border: none;
   cursor: pointer;
   padding: 10px 24px 8px;
-  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 5px 0 6px #1a0a30, 0 0 22px #b06aff4d;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #9d7bff, 0 5px 0 6px #1a0a30, 0 0 22px #9d7bff4d;
   transition: box-shadow 0.15s, transform 0.1s;
   display: block;
   width: 100%;
@@ -185,15 +193,47 @@ body::before {
 }
 
 .kp-btn-purple:hover:not(:disabled) {
-  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 5px 0 6px #1a0a30, 0 0 36px #b06aff80;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #9d7bff, 0 5px 0 6px #1a0a30, 0 0 36px #9d7bff80;
 }
 
 .kp-btn-purple:active:not(:disabled) {
   transform: translateY(3px);
-  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #b06aff, 0 2px 0 6px #1a0a30, 0 0 22px #b06aff4d;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #9d7bff, 0 2px 0 6px #1a0a30, 0 0 22px #9d7bff4d;
 }
 
 .kp-btn-purple:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Pink outline button — the "no" next to a cyan "yes" */
+.kp-btn-pink-outline {
+  background: #101d33;
+  color: #ff5d8f;
+  font-family: var(--font-vt323), monospace;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: none;
+  cursor: pointer;
+  padding: 10px 24px 8px;
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #ff5d8f, 0 5px 0 6px #4a1226, 0 0 22px #ff5d8f4d;
+  transition: box-shadow 0.15s, transform 0.1s;
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+
+.kp-btn-pink-outline:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #ff5d8f, 0 5px 0 6px #4a1226, 0 0 36px #ff5d8f80;
+}
+
+.kp-btn-pink-outline:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 3px #050a14, 0 0 0 6px #ff5d8f, 0 2px 0 6px #4a1226, 0 0 22px #ff5d8f4d;
+}
+
+.kp-btn-pink-outline:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -285,30 +325,45 @@ body::before {
   pointer-events: none;
 }
 
+/* Between prompts: the old card rises away and the next one comes up from below,
+   the same way the scenery moves in the descent. */
 @keyframes kp-dive-out {
-  0%   { opacity: 1; transform: translateY(0);    filter: brightness(1); }
-  30%  { opacity: 0.8; transform: translateY(10px); filter: brightness(1.5); }
-  100% { opacity: 0;   transform: translateY(32px); filter: brightness(2); }
+  from { opacity: 1; transform: translateY(0); }
+  to   { opacity: 0; transform: translateY(-24px); }
 }
 
 @keyframes kp-dive-in {
-  0%   { opacity: 0; transform: translateY(-18px); }
-  65%  { opacity: 1; transform: translateY(3px); }
-  100% { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(32px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 .kp-dive-out {
-  animation: kp-dive-out 0.35s ease-in forwards;
+  animation: kp-dive-out 0.2s ease-in both;
   pointer-events: none;
 }
 
 .kp-dive-in {
-  animation: kp-dive-in 0.3s ease-out forwards;
+  animation: kp-dive-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes kp-fade-in {
+  from { opacity: 0; }
+}
+
+/* Content that had to load fades in where it will stay. */
+.kp-appear { animation: kp-fade-in 0.25s ease-out both; }
+.kp-loading { animation: kp-fade-in 0.25s ease-out 0.3s both; }
+.kp-bob { animation: kp-float 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .kp-bob { animation: none; }
+}
+
+@keyframes kp-fade-out {
+  to { opacity: 0; }
 }
 
 @keyframes kp-descent-scroll {
-  from { transform: translateY(0); }
-  to   { transform: translateY(calc(-100vh - 200px)); }
+  to { transform: translateY(var(--kp-rise)); }
 }
 
 @keyframes kp-bubble-rise {

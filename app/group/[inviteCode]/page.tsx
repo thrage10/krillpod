@@ -15,6 +15,7 @@ import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
 import GroupMembers, { type Member } from '@/components/GroupMembers'
 import KrillLogo from '@/components/KrillLogo'
+import Loading, { LoadingKrill } from '@/components/Loading'
 import { usePush } from '@/components/PushProvider'
 import ScoreTable from '@/components/ScoreTable'
 import TodaysDive from '@/components/TodaysDive'
@@ -109,12 +110,23 @@ function GroupScreen() {
     if (playerId && loaded) document.getElementById('dive')?.scrollIntoView({ behavior: 'smooth' })
   }, [playerId, loaded])
 
-  if (!view) {
+  const back = (
+    <BackChevron
+      label={date ? 'Back to today' : 'My groups'}
+      onClick={() => router.push(date ? `/group/${inviteCode}` : '/group')}
+    />
+  )
+
+  // Also while switching days: the day being left would otherwise sit there until the next one replaced it.
+  if (!view || (date ? view.day.date !== date : !view.isToday)) {
     return (
-      <main className="min-h-screen flex items-center justify-center">
-        {failed
-          ? <button className="kp-btn-cyan" style={{ width: 'auto' }} onClick={load}>COULDN&apos;T LOAD THIS GROUP — RETRY</button>
-          : <p className="kp-drift tracking-widest uppercase">LOADING...</p>}
+      <main className="min-h-screen p-6">
+        <div className="kp-column">{back}</div>
+        <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none">
+          {failed
+            ? <button className="kp-btn-cyan pointer-events-auto" style={{ width: 'auto' }} onClick={load}>COULDN&apos;T LOAD THIS GROUP — RETRY</button>
+            : <LoadingKrill />}
+        </div>
       </main>
     )
   }
@@ -141,92 +153,87 @@ function GroupScreen() {
 
   return (
     <main className="min-h-screen p-6">
-      <div className="kp-column">
-        <BackChevron
-          label={isToday ? 'My groups' : 'Back to today'}
-          onClick={() => router.push(isToday ? '/group' : `/group/${inviteCode}`)}
-        />
+      <div className="kp-column">{back}</div>
+      <div key={day.date} className="kp-appear">
+        <div className="kp-column">
+          {showRecap ? (
+            <div className={`mt-4 ${isToday ? 'mb-2' : 'mb-6'}`}>
+              <h1 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h1>
+              {!isToday && <p className="kp-cyan tracking-wider uppercase text-xl">{formatDate(day.date)}</p>}
+            </div>
+          ) : (
+            <div className="text-center mt-6 mb-8">
+              <div className="flex justify-center mb-3"><KrillLogo size={1} /></div>
+              <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
+              <h2 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h2>
+            </div>
+          )}
+        </div>
+
         {showRecap ? (
-          <div className={`mt-4 ${isToday ? 'mb-2' : 'mb-6'}`}>
-            <h1 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h1>
-            {!isToday && <p className="kp-cyan tracking-wider uppercase text-xl">{formatDate(day.date)}</p>}
-          </div>
+          <DayRecap
+            day={day}
+            isToday={isToday}
+            myUserId={user?.id}
+            selectedId={selectedId}
+            table={
+              <ScoreTable
+                title={isToday ? "TODAY'S GAME" : 'GROUP DIVES'}
+                day={day}
+                members={members}
+                myUserId={user?.id}
+                selectedId={selectedId}
+                onSelect={select}
+                action={offerPush && (
+                  <button className="kp-cyan uppercase tracking-widest text-base cursor-pointer" style={{ padding: '12px 0', margin: '-12px -0.1em -12px 0' }} onClick={push.openSettings}>NOTIFY ME</button>
+                )}
+              />
+            }
+            members={memberTable}
+          />
         ) : (
-          <div className="text-center mt-6 mb-8">
-            <div className="flex justify-center mb-3"><KrillLogo size={1} /></div>
-            <h1 className="kp-title text-5xl sm:text-7xl mb-2">KRILLPOD</h1>
-            <h2 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h2>
+          <div className="kp-column">
+            <TodaysDive
+              prompts={day.prompts.length}
+              answered={answered}
+              total={me?.total ?? 0}
+              onOpen={() => router.push(`/dive/${day.date}`)}
+            />
+            {memberTable}
+          </div>
+        )}
+
+        {isToday && pastDates.length > 0 && (
+          <div className="kp-column">
+            <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
+            <div className="flex flex-col gap-2">
+              {pastDates.map(d => (
+                <button
+                  key={d}
+                  onClick={() => router.push(`/group/${inviteCode}?date=${d}`)}
+                  className="flex justify-between items-center px-4 py-3 text-left tracking-wider text-lg uppercase"
+                  style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', fontFamily: 'var(--font-vt323), monospace', cursor: 'pointer' }}
+                >
+                  <span className="kp-foam">{formatDate(d)}</span>
+                  <span
+                    className="text-base tracking-wider uppercase px-2 py-1"
+                    style={{ background: '#0d2a1a', color: '#4de3ff', boxShadow: '0 0 0 1px #4de3ff40' }}
+                  >
+                    FLASHBACK
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
-
-      {showRecap ? (
-        <DayRecap
-          day={day}
-          isToday={isToday}
-          myUserId={user?.id}
-          selectedId={selectedId}
-          table={
-            <ScoreTable
-              title={isToday ? "TODAY'S GAME" : 'GROUP DIVES'}
-              day={day}
-              members={members}
-              myUserId={user?.id}
-              selectedId={selectedId}
-              onSelect={select}
-              action={offerPush && (
-                <button className="kp-cyan uppercase tracking-widest text-base cursor-pointer" style={{ padding: '12px 0', margin: '-12px -0.1em -12px 0' }} onClick={push.openSettings}>NOTIFY ME</button>
-              )}
-            />
-          }
-          members={memberTable}
-        />
-      ) : (
-        <div className="kp-column">
-          <TodaysDive
-            prompts={day.prompts.length}
-            answered={answered}
-            total={me?.total ?? 0}
-            onOpen={() => router.push(`/dive/${day.date}`)}
-          />
-          {memberTable}
-        </div>
-      )}
-
-      {isToday && pastDates.length > 0 && (
-        <div className="kp-column">
-          <p className="kp-drift uppercase tracking-widest text-base mb-3">PAST GAMES</p>
-          <div className="flex flex-col gap-2">
-            {pastDates.map(d => (
-              <button
-                key={d}
-                onClick={() => router.push(`/group/${inviteCode}?date=${d}`)}
-                className="flex justify-between items-center px-4 py-3 text-left tracking-wider text-lg uppercase"
-                style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', fontFamily: 'var(--font-vt323), monospace', cursor: 'pointer' }}
-              >
-                <span className="kp-foam">{formatDate(d)}</span>
-                <span
-                  className="text-base tracking-wider uppercase px-2 py-1"
-                  style={{ background: '#0d2a1a', color: '#4de3ff', boxShadow: '0 0 0 1px #4de3ff40' }}
-                >
-                  FLASHBACK
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </main>
   )
 }
 
 export default function GroupPage() {
   return (
-    <Suspense fallback={
-      <main className="min-h-screen flex items-center justify-center">
-        <p className="kp-drift tracking-widest uppercase">LOADING...</p>
-      </main>
-    }>
+    <Suspense fallback={<Loading />}>
       <GroupScreen />
     </Suspense>
   )

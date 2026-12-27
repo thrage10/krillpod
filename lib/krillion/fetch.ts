@@ -1,4 +1,6 @@
-const BASE = 'https://krillion.io/api'
+import { KRILLION_URL } from '@/lib/krillion/site'
+
+const BASE = `${KRILLION_URL}/api`
 
 export type KrillionToday = {
   date: string

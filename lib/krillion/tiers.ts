@@ -1,15 +1,16 @@
 import type { Answer } from '@/lib/types'
+import { KRILLION_URL } from '@/lib/krillion/site'
 
 // Krillion's real tier for every answer to a prompt, from the same call its own
 // results page makes when you tap a round. It is a Next.js server action, not a
 // public API: its id can change whenever Krillion deploys, so we look the id up
 // in their site code on every run. It only returns the current day's prompts.
 
-const SITE = 'https://krillion.io'
+const SITE = KRILLION_URL
 const ACTION_NAME = 'renderDailyAnswerRound'
 
 // Krillion tier -> points, matching TIER_POINTS.
-const TIER_SCORE: Record<string, number> = { plankton: 10, schooler: 30, rare: 60, deepcut: 85, krillion: 100 }
+const TIER_SCORE: Record<string, number> = { plankton: 10, tooclever: 15, schooler: 30, rare: 60, deepcut: 85, krillion: 100 }
 
 // The recap shows up to 8 answers per tier, so keep spares for when the pod already
 // said some of these. The full list can be 10,000+.

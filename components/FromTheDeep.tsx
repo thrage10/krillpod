@@ -1,9 +1,9 @@
 import type { PodAnswer } from '@/lib/awards'
 import { TIER_LABELS, TIER_POINTS, type Answer } from '@/lib/types'
 
-export type AnswerBankState = { status: 'loading' | 'error' } | { status: 'ready'; answers: Answer[] }
+export type AnswerBankState = { status: 'error' } | { status: 'ready'; answers: Answer[] }
 
-const TIER_ORDER = [10, 30, 60, 85, 100] as const
+const TIER_ORDER = [10, 15, 30, 60, 85, 100] as const
 
 // Answers shown per tier: the pod's first, then examples to fill up.
 const ANSWERS_PER_TIER = 8
@@ -22,9 +22,9 @@ const CHIP_COLORS = {
 // play time. Example tiers are Krillion's own, saved by the update-popularity cron;
 // older days only have a popularity guess that is often wrong, so those are skipped.
 export default function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
-  bank: AnswerBankState | undefined; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
+  bank: AnswerBankState; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
 }) {
-  const examples = bank?.status === 'ready' ? bank.answers.filter(a => a.verified) : []
+  const examples = bank.status === 'ready' ? bank.answers.filter(a => a.verified) : []
   const said = new Set(podAnswers.map(a => a.answer?.toLowerCase()))
   const misses = podAnswers.filter(a => !a.score)
 
@@ -94,8 +94,7 @@ export default function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
           NO SCORE: {misses.map(a => a.answer ? `${a.nickname} (${a.answer})` : a.nickname).join(', ')}
         </p>
       )}
-      {bank?.status === 'loading' && <p style={{ ...noteStyle, marginTop: '8px' }}>LOADING ANSWERS...</p>}
-      {bank?.status === 'error' && (
+      {bank.status === 'error' && (
         <button className="kp-btn-cyan" onClick={onRetry} style={{ marginTop: '12px' }}>COULDN&apos;T LOAD ANSWERS — RETRY</button>
       )}
     </div>
