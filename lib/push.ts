@@ -36,7 +36,7 @@ export function podMessages(
       if (user_id === finisher.id || messages.has(user_id)) continue
       messages.set(user_id, {
         // iPhones add "from KRILLPOD" under the title, so the title stays short.
-        title: `${finisher.nickname} scored ${finisher.total}`,
+        title: `${finisher.nickname} dive complete: ${finisher.total}`,
         body: everyone ? `${name}: ${done}/${size} done. See the recap!` : `${name}: ${done}/${size} done today`,
         url: `/group/${invite_code}`,
         // Same tag all day, so each finish replaces the last notification. Only the
