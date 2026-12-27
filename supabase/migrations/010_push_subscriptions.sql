@@ -5,8 +5,8 @@ create table if not exists push_subscriptions (
   user_id     uuid not null references users(id) on delete cascade,
   p256dh      text not null,     -- the device's public key, used to encrypt messages
   auth        text not null,     -- the device's shared secret, also for encryption
-  -- 'all': every podmate's finished dive. 'beaten': only when one tops this player's score.
-  notify_when text not null default 'all' check (notify_when in ('all', 'beaten')),
+  -- 'all': every podmate's finished dive. 'higher_scores': only when one tops this player's score.
+  notify_when text not null default 'all' check (notify_when in ('all', 'higher_scores')),
   created_at  timestamptz not null default now()
 );
 

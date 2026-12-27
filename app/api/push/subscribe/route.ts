@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   if (!userId || !isPushEndpoint(subscription?.endpoint) || typeof p256dh !== 'string' || typeof auth !== 'string') {
     return NextResponse.json({ error: 'missing fields' }, { status: 400 })
   }
-  if (choice !== undefined && choice !== 'all' && choice !== 'beaten') {
+  if (choice !== undefined && choice !== 'all' && choice !== 'higher_scores') {
     return NextResponse.json({ error: 'bad choice' }, { status: 400 })
   }
   // Keyed by device, so a new player on the same device takes the row over.

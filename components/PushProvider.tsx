@@ -55,7 +55,7 @@ export default function PushProvider({ children }: { children: ReactNode }) {
     } catch { setFailed(true) } finally { setBusy(false) }
   }
 
-  const choice = state === 'all' || state === 'beaten' ? state : 'off'
+  const choice = state === 'all' || state === 'higher_scores' ? state : 'off'
   const supported = state !== null && state !== 'unsupported'
   const push: Push = {
     label: supported ? PUSH_CHOICES.find(c => c.value === choice)!.title : null,

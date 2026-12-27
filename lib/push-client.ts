@@ -1,6 +1,6 @@
 // Browser side of push notifications: turning them on and off for this device.
-// 'all' is every finished dive; 'beaten' is only when someone tops your score.
-export type PushChoice = 'all' | 'beaten' | 'off'
+// 'all' is every finished dive; 'higher_scores' is only when someone tops your score.
+export type PushChoice = 'all' | 'higher_scores' | 'off'
 export type PushState = PushChoice | 'blocked' | 'needs-install' | 'unsupported'
 
 // The player's last pick on this device. Browsers can give a device a new push address,

@@ -54,7 +54,7 @@ export function podMessages(
 export function messageFor(
   message: PushMessage, notifyWhen: string, theirTotal: number | undefined, finisher: { nickname: string; total: number },
 ): PushMessage | null {
-  if (notifyWhen !== 'beaten') return message
+  if (notifyWhen !== 'higher_scores') return message
   if (theirTotal === undefined || theirTotal >= finisher.total) return null
   return { ...message, title: `${finisher.nickname} beat you: ${finisher.total}`, renotify: true }
 }

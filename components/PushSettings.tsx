@@ -5,7 +5,7 @@ import type { PushChoice } from '@/lib/push-client'
 
 export const PUSH_CHOICES: { value: PushChoice; title: string; detail?: string }[] = [
   { value: 'all', title: 'Every dive', detail: 'Each time a podmate finishes.' },
-  { value: 'beaten', title: 'Higher scores', detail: 'Only when a podmate beats yours.' },
+  { value: 'higher_scores', title: 'Higher scores', detail: 'Only when a podmate beats yours.' },
   { value: 'off', title: 'Off' },
 ]
 
