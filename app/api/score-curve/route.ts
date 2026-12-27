@@ -9,6 +9,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { getGameDate } from '@/lib/game-date'
 import { fetchToday } from '@/lib/krillion/fetch'
+import { KRILLION_URL } from '@/lib/krillion/site'
 import { MAX_DAY_SCORE, type ScoreCurve } from '@/lib/types'
 
 export async function GET(req: Request) {
@@ -63,7 +64,7 @@ async function fetchCurve(date: string, score: number): Promise<ScoreCurve> {
   const today = await fetchToday()
   if (today.date !== date) throw new Error('krillion is on a different day')
 
-  const res = await fetch('https://krillion.io/api/today/complete', {
+  const res = await fetch(`${KRILLION_URL}/api/today/complete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // record: false — only look the curve up, don't count this as a play.

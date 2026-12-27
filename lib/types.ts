@@ -32,25 +32,28 @@ export type MatchResult =
   | { matched: true; answer: Answer; exact: boolean }
   | { matched: false }
 
-// Display points per tier: 10/30/60/85/100. Deep Cut is worth 85.
+// Display points per tier: 10/15/30/60/85/100. Deep Cut is worth 85.
 // (Legacy 1-5 tier ids map to the same points; the DB was backfilled 80 -> 85.)
 export const TIER_POINTS: Record<number, number> = {
   1: 10, 2: 30, 3: 60, 4: 85, 5: 100,
-  10: 10, 30: 30, 60: 60, 85: 85, 100: 100,
+  10: 10, 15: 15, 30: 30, 60: 60, 85: 85, 100: 100,
 }
 
 export const TIER_LABELS: Record<number, string> = {
-  1: 'Plankton', 2: 'Schooler', 3: 'Rare', 4: 'Deep Cut', 5: 'Krillion',
-  10: 'Plankton', 30: 'Schooler', 60: 'Rare', 85: 'Deep Cut', 100: 'Krillion',
+  1: 'Plankton', 2: 'Schooler', 3: 'Rare', 4: 'Deep Cut', 5: 'One in a Krillion',
+  10: 'Plankton', 15: 'Too Clever', 30: 'Schooler', 60: 'Rare', 85: 'Deep Cut', 100: 'One in a Krillion',
 }
 
+// Krillion's own tier colors (--tier-* in their CSS).
 export const TIER_COLORS: Record<number, string> = {
-  10: '#4a7c59',
+  10: '#8fa3c4',
+  15: '#ff9f43',
   30: '#4de3ff',
-  60: '#ff4444',
-  85: '#b06aff',
-  100: '#ff5d8f',
+  60: '#ff5252',
+  85: '#9d7bff',
+  100: '#ffd166',
 }
+export const MISS_COLOR = '#5d739c' // no answer or no match
 
 export const MAX_DAY_SCORE = 700 // 7 rounds x 100
 

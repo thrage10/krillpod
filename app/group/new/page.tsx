@@ -45,7 +45,7 @@ export default function CreateGroupPage() {
           style={{ textShadow: '0 0 20px #4de3ff4d' }}>
           NEW GROUP
         </h1>
-        <div className="flex flex-col gap-4">
+        <div className="relative flex flex-col gap-4">
           <input
             className="kp-input"
             placeholder="GROUP NAME"
@@ -55,8 +55,9 @@ export default function CreateGroupPage() {
             maxLength={40}
             autoFocus
           />
+          {/* Sits in the gap above the form, so it doesn't push anything */}
           {error && (
-            <p className="kp-pink text-center tracking-wider text-lg">{error.toUpperCase()}</p>
+            <p className="kp-pink text-center tracking-wider text-lg absolute bottom-full inset-x-0 mb-1">{error.toUpperCase()}</p>
           )}
           <button
             className="kp-btn-pink"

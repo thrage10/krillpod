@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     .limit(1)
 
   const group = rows?.[0]
-  if (!group) return NextResponse.json({ error: 'group not found — check the name and try again' }, { status: 404 })
+  if (!group) return NextResponse.json({ error: 'group not found — check the name' }, { status: 404 })
 
   await supabase
     .from('group_members')

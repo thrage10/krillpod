@@ -26,6 +26,13 @@ function KrillShape({ cyan, mid, dark }: { cyan: string; mid: string; dark: stri
   )
 }
 
+const LOGO_COLORS = { cyan: '#4de3ff', mid: '#2ab8d4', dark: '#1b3050' }
+
+// Just one of the logo's krill.
+export function Krill({ size }: { size: number }) {
+  return <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden="true"><KrillShape {...LOGO_COLORS} /></svg>
+}
+
 // 5 krill: staggered high-low-high-low-high
 // Each krill renders from a 512×512 viewBox scaled down.
 export default function KrillLogo({ size = 1 }: { size?: number }) {
@@ -53,7 +60,7 @@ export default function KrillLogo({ size = 1 }: { size?: number }) {
     >
       {positions.map((pos, i) => (
         <g key={i} transform={`translate(${pos.x}, ${pos.y}) scale(${scale})`}>
-          <KrillShape cyan="#4de3ff" mid="#2ab8d4" dark="#1b3050" />
+          <KrillShape {...LOGO_COLORS} />
         </g>
       ))}
     </svg>

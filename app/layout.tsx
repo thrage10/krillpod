@@ -34,7 +34,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${vt323.variable} h-full`}>
+    <html lang="en" suppressHydrationWarning /* the landing page's script marks it */ className={`${vt323.variable} h-full`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

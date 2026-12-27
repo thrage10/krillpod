@@ -8,10 +8,10 @@ export default function TodaysDive({ prompts, answered, total, onOpen }: DiveSta
   return (
     <div
       className={notDived ? 'p-5 mb-8' : 'kp-panel p-5 mb-8'}
-      style={notDived ? { border: '2px solid #ff4444', boxShadow: '0 0 20px #ff444433' } : undefined}
+      style={notDived ? { boxShadow: '0 0 0 2px #ff5252, 0 0 20px #ff525233' } : undefined}
     >
       <div className="flex items-baseline justify-between mb-4">
-        <p className={`uppercase tracking-wider text-xl${notDived ? '' : ' kp-foam'}`} style={notDived ? { color: '#ff4444' } : undefined}>TODAY&apos;S DIVE</p>
+        <p className={`uppercase tracking-wider text-xl${notDived ? '' : ' kp-foam'}`} style={notDived ? { color: '#ff5252' } : undefined}>TODAY&apos;S DIVE</p>
         {finished && <p className="kp-pink text-2xl">{total} PTS</p>}
         {!finished && answered > 0 && <p className="kp-drift uppercase tracking-wider text-lg">{answered} OF {prompts} DONE</p>}
       </div>
