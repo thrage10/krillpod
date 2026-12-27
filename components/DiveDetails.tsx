@@ -51,11 +51,11 @@ export default function DiveDetails({ day, player, title, myUserId }: {
                   fontFamily: 'var(--font-vt323), monospace',
                 }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', flex: 1, minWidth: 0, paddingRight: '8px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px', flex: 1, minWidth: 0, paddingRight: '8px', textAlign: 'left' }}>
                   <span style={{ fontSize: '13px', color: '#7d93b8', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
                     PROMPT {i + 1}
                   </span>
-                  <span style={{ fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', textTransform: 'uppercase', textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+                  <span style={{ fontSize: '17px', color: '#e8f1ff', letterSpacing: '0.03em', textTransform: 'uppercase', lineHeight: 1.2, overflowWrap: 'anywhere' }}>
                     {prompt.text}
                   </span>
                   {answer?.answer && (
