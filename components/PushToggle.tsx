@@ -5,33 +5,17 @@ import InstallGuide from '@/components/InstallGuide'
 import PushSettings, { PUSH_CHOICES } from '@/components/PushSettings'
 import { getPushState, turnOffPush, turnOnPush, type PushChoice, type PushState } from '@/lib/push-client'
 
-const BELL = [
-  '.....#.....',
-  '...#####...',
-  '..#######..',
-  '..#######..',
-  '..#######..',
-  '..#######..',
-  '.#########.',
-  '###########',
-  '...........',
-  '....###....',
-]
+const BELL_ON = ['.....#.....', '...#####...', '..#######..', '..#######..', '..#######..', '..#######..', '.#########.', '###########', '...........', '....###....']
+const BELL_OFF = ['.....#.....', '...##.##...', '..#.....#..', '..#.....#..', '..#.....#..', '..#.....#..', '.#.......#.', '###########', '...........', '....###....']
 
-const Bell = () => (
-  <svg viewBox="0 0 11 10" width="16.5" height="15" fill="#4de3ff" shapeRendering="crispEdges" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '8px' }}>
-    {BELL.flatMap((row, y) => [...row].map((cell, x) => cell === '#' && <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" />))}
-  </svg>
-)
-
-// Turns "a podmate finished" notifications on for this device, then shows which ones
-// are on. Renders nothing where the browser can't do push. On an iPhone that hasn't
-// installed the app yet, the same button explains how to install it.
+// A bell for "a podmate finished" notifications on this device: lit when they're on.
+// Tapping it opens the choices or, on an iPhone that hasn't installed the app yet, how
+// to install it. Renders nothing where the browser can't do push.
 export default function PushToggle({ userId }: { userId: string }) {
   const [state, setState] = useState<PushState | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [open, setOpen] = useState<'guide' | 'settings' | null>(null)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -51,39 +35,23 @@ export default function PushToggle({ userId }: { userId: string }) {
 
   if (!state || state === 'unsupported') return null
 
-  const note = 'kp-drift uppercase tracking-wider text-lg'
-  // One quiet line, padded so it's still easy to tap.
-  const line = { className: `${note} cursor-pointer px-3 py-2`, style: { background: 'none', border: 'none', fontFamily: 'var(--font-vt323), monospace' } }
   const choice = state === 'all' || state === 'beaten' ? state : 'off'
+  const on = choice !== 'off'
   return (
-    <div className="-mt-4 mb-4 text-center">
-      {state === 'blocked' && (
-        <p className={note}>NOTIFICATIONS ARE BLOCKED. ALLOW THEM IN YOUR DEVICE SETTINGS.</p>
-      )}
-      {(state === 'off' || state === 'needs-install') && (
-        <button
-          {...line}
-          disabled={busy}
-          onClick={() => (state === 'needs-install' ? setOpen('guide') : choose('all'))}
-        >
-          <Bell />
-          <span className="kp-cyan">{busy ? 'TURNING ON...' : 'NOTIFY ME WHEN MY POD DIVES'}</span>
-        </button>
-      )}
-      {choice !== 'off' && (
-        <button
-          {...line}
-          onClick={() => { setFailed(false); setOpen('settings') }}
-        >
-          <Bell />
-          NOTIFICATIONS: <span className="kp-cyan">{PUSH_CHOICES.find(c => c.value === choice)?.title}</span> ▸
-        </button>
-      )}
-      {failed && open !== 'settings' && <p className="kp-pink tracking-wider text-lg mt-2">THAT DIDN&apos;T WORK. TRY AGAIN.</p>}
-      {open === 'guide' && <InstallGuide onClose={() => setOpen(null)} />}
-      {open === 'settings' && (
-        <PushSettings choice={choice} busy={busy} failed={failed} onChoose={choose} onClose={() => setOpen(null)} />
-      )}
-    </div>
+    <>
+      <button
+        aria-label={`Notifications: ${PUSH_CHOICES.find(c => c.value === choice)?.title}`}
+        onClick={() => { setFailed(false); setOpen(true) }}
+        // Same size and offset as BackChevron, which it sits across from.
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', width: '44px', height: '44px', margin: '-12px 0 0', background: 'none', border: 'none', cursor: 'pointer' }}
+      >
+        <svg viewBox="0 0 11 10" width="22" height="20" fill={on ? '#4de3ff' : '#7d93b8'} shapeRendering="crispEdges" aria-hidden="true" style={on ? { filter: 'drop-shadow(0 0 6px #4de3ff8c)' } : undefined}>
+          {(on ? BELL_ON : BELL_OFF).flatMap((row, y) => [...row].map((cell, x) => cell === '#' && <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" />))}
+        </svg>
+      </button>
+      {open && (state === 'needs-install'
+        ? <InstallGuide onClose={() => setOpen(false)} />
+        : <PushSettings choice={choice} blocked={state === 'blocked'} busy={busy} failed={failed} onChoose={choose} onClose={() => setOpen(false)} />)}
+    </>
   )
 }

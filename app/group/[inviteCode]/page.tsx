@@ -125,8 +125,6 @@ function GroupScreen() {
   const selectedId = playerId ?? me?.userId
   const memberTable = <GroupMembers members={members} myUserId={user?.id} />
 
-  const pushToggle = user && <PushToggle userId={user.id} />
-
   const select = (userId: string) => {
     const next = new URLSearchParams(params)
     if (userId === user?.id) next.delete('player')
@@ -139,10 +137,13 @@ function GroupScreen() {
   return (
     <main className="min-h-screen p-6">
       <div className="max-w-md mx-auto">
-        <BackChevron
-          label={isToday ? 'My groups' : 'Back to today'}
-          onClick={() => router.push(isToday ? '/group' : `/group/${inviteCode}`)}
-        />
+        <div className="flex justify-between">
+          <BackChevron
+            label={isToday ? 'My groups' : 'Back to today'}
+            onClick={() => router.push(isToday ? '/group' : `/group/${inviteCode}`)}
+          />
+          {isToday && user && <PushToggle userId={user.id} />}
+        </div>
         {showRecap ? (
           <div className={isToday ? 'mb-2' : 'mb-6'}>
             <h1 className="kp-pink text-4xl tracking-widest uppercase" style={{ textShadow: '0 0 20px #ff5d8f4d', overflowWrap: 'anywhere' }}>{name}</h1>
@@ -183,12 +184,9 @@ function GroupScreen() {
             total={me?.total ?? 0}
             onOpen={() => router.push(`/dive/${day.date}`)}
           />
-          {pushToggle}
           {memberTable}
         </div>
       )}
-
-      {showRecap && isToday && pushToggle && <div className="max-w-md mx-auto">{pushToggle}</div>}
 
       {isToday && pastDates.length > 0 && (
         <div className="max-w-md mx-auto">

@@ -93,7 +93,7 @@ const STEPS = [
   { picture: <MenuVignette />, title: 'Tap •••', detail: 'Bottom right in Safari.' },
   { picture: <ShareVignette />, title: 'Tap Share' },
   { picture: <AddVignette />, title: 'Add to Home Screen', detail: 'Expand the list to see it.' },
-  { picture: <OpenVignette />, title: 'Open KRILLPOD', detail: 'Tap Notify me again there.' },
+  { picture: <OpenVignette />, title: 'Open KRILLPOD', detail: 'Tap the bell again there.' },
 ]
 
 // iPhones and iPads only allow notifications once the app is on the Home Screen. This
