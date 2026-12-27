@@ -5,6 +5,25 @@ import InstallGuide from '@/components/InstallGuide'
 import PushSettings, { PUSH_CHOICES } from '@/components/PushSettings'
 import { getPushState, turnOffPush, turnOnPush, type PushChoice, type PushState } from '@/lib/push-client'
 
+const BELL = [
+  '.....#.....',
+  '...#####...',
+  '..#######..',
+  '..#######..',
+  '..#######..',
+  '..#######..',
+  '.#########.',
+  '###########',
+  '...........',
+  '....###....',
+]
+
+const Bell = () => (
+  <svg viewBox="0 0 11 10" width="16.5" height="15" fill="#4de3ff" shapeRendering="crispEdges" aria-hidden="true" style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: '8px' }}>
+    {BELL.flatMap((row, y) => [...row].map((cell, x) => cell === '#' && <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" />))}
+  </svg>
+)
+
 // Turns "a podmate finished" notifications on for this device, then shows which ones
 // are on. Renders nothing where the browser can't do push. On an iPhone that hasn't
 // installed the app yet, the same button explains how to install it.
@@ -47,6 +66,7 @@ export default function PushToggle({ userId }: { userId: string }) {
           disabled={busy}
           onClick={() => (state === 'needs-install' ? setOpen('guide') : choose('all'))}
         >
+          <Bell />
           <span className="kp-cyan">{busy ? 'TURNING ON...' : 'NOTIFY ME WHEN MY POD DIVES'}</span>
         </button>
       )}
@@ -55,6 +75,7 @@ export default function PushToggle({ userId }: { userId: string }) {
           {...line}
           onClick={() => { setFailed(false); setOpen('settings') }}
         >
+          <Bell />
           NOTIFICATIONS: <span className="kp-cyan">{PUSH_CHOICES.find(c => c.value === choice)?.title}</span> ▸
         </button>
       )}
