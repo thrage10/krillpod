@@ -693,7 +693,7 @@ function DiveScreen() {
   if (soloDay) {
     return (
       <main className="min-h-screen p-6">
-        <div className="max-w-md mx-auto">
+        <div className="kp-column">
           <BackChevron label="Home" onClick={() => router.push('/group')} />
           <h1 className="kp-pink text-4xl tracking-widest uppercase mb-1" style={{ textShadow: '0 0 20px #ff5d8f4d' }}>DIVE COMPLETE</h1>
         </div>

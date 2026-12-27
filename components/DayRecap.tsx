@@ -25,7 +25,7 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
 
   return (
     <>
-      <div className="max-w-md mx-auto">
+      <div className="kp-column">
         {player && (
           <p className="kp-drift tracking-wider uppercase text-lg mb-4">
             {whose} SCORE: <span className="kp-pink">{player.total} PTS</span>
@@ -43,7 +43,7 @@ export default function DayRecap({ day, isToday, myUserId, selectedId, table, me
         />
       </div>
       {table}
-      <div className="max-w-md mx-auto">
+      <div className="kp-column">
         <PodAwards awards={podAwards(answersByRound(day))} myUserId={myUserId} />
         {player && (
           <div id="dive" style={{ scrollMarginTop: '16px' }}>

@@ -89,11 +89,16 @@ const OpenVignette = () => (
   </Vignette>
 )
 
-const STEPS = [
-  { picture: <MenuVignette />, title: 'Tap •••', detail: 'Bottom right in Safari.' },
+// The same three lines as the menu button
+const MenuIcon = () => (
+  <svg role="img" aria-label="the menu" width="16" height="13" viewBox="0 0 22 18" stroke={FOAM} strokeWidth="2.5" style={{ display: 'inline', verticalAlign: '-1px' }}><path d="M0 2h22M0 9h22M0 16h22" /></svg>
+)
+
+const STEPS: { picture: ReactNode; title: string; detail?: ReactNode }[] = [
+  { picture: <MenuVignette />, title: 'On Safari', detail: 'Tap the three dot menu on bottom right.' },
   { picture: <ShareVignette />, title: 'Tap Share' },
   { picture: <AddVignette />, title: 'Add to Home Screen', detail: 'Expand the list to see it.' },
-  { picture: <OpenVignette />, title: 'Open KRILLPOD', detail: 'Tap the bell again there.' },
+  { picture: <OpenVignette />, title: 'Open KRILLPOD', detail: <>Tap <MenuIcon />, then Notifications.</> },
 ]
 
 // iPhones and iPads only allow notifications once the app is on the Home Screen. This

@@ -3,6 +3,19 @@
 export type PushChoice = 'all' | 'beaten' | 'off'
 export type PushState = PushChoice | 'blocked' | 'needs-install' | 'unsupported'
 
+// The player's last pick on this device. Browsers can give a device a new push address,
+// which the server would otherwise save with the default choice.
+const CHOICE_KEY = 'krillpod_push_choice'
+
+export function rememberChoice(userId: string, choice: PushChoice) {
+  localStorage.setItem(CHOICE_KEY, JSON.stringify({ userId, choice }))
+}
+
+export function rememberedChoice(userId: string): PushChoice | undefined {
+  const saved = JSON.parse(localStorage.getItem(CHOICE_KEY) ?? 'null')
+  return saved?.userId === userId ? saved.choice : undefined
+}
+
 function applicationServerKey() {
   const base64 = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!.replace(/-/g, '+').replace(/_/g, '/')
   return Uint8Array.from(atob(base64), c => c.charCodeAt(0))
@@ -33,10 +46,12 @@ export async function getPushState(userId: string): Promise<PushState> {
   if (Notification.permission === 'denied') return 'blocked'
   const subscription = await registration.pushManager.getSubscription()
   if (!subscription) return 'off'
-  return save(userId, subscription)
+  const remembered = rememberedChoice(userId)
+  return save(userId, subscription, remembered === 'off' ? undefined : remembered)
 }
 
-// Turns notifications on, or changes which ones an already subscribed device gets. Call straight from a tap, or iPhones won't show the permission prompt.
+// Turns notifications on, or changes which ones an already subscribed device gets. Call
+// straight from a tap, or iPhones won't show the permission prompt.
 export async function turnOnPush(userId: string, choice: PushChoice): Promise<PushState> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off'
