@@ -21,9 +21,9 @@ export function isPushEndpoint(endpoint: unknown): endpoint is string {
 
 // One message per podmate. Someone who shares several groups with the finisher hears
 // about one: a group that's now complete if there is one, otherwise the biggest.
-// Never mentions scores or answers, since they may not have dived yet.
+// Gives the finisher's total but never their answers, since podmates may not have dived yet.
 export function podMessages(
-  groups: PodGroup[], finished: Set<string>, finisher: { id: string; nickname: string }, date: string,
+  groups: PodGroup[], finished: Set<string>, finisher: { id: string; nickname: string; total: number }, date: string,
 ): Map<string, PushMessage> {
   const ranked = groups
     .map(g => ({ ...g, size: g.group_members.length, done: g.group_members.filter(m => finished.has(m.user_id)).length }))
@@ -36,7 +36,7 @@ export function podMessages(
       if (user_id === finisher.id || messages.has(user_id)) continue
       messages.set(user_id, {
         // iPhones add "from KRILLPOD" under the title, so the title stays short.
-        title: `${finisher.nickname} completed their dive`,
+        title: `${finisher.nickname} scored ${finisher.total}`,
         body: everyone ? `${name}: ${done}/${size} done. See the recap!` : `${name}: ${done}/${size} done today`,
         url: `/group/${invite_code}`,
         // Same tag all day, so each finish replaces the last notification. Only the
@@ -70,15 +70,16 @@ export async function notifyPod(userId: string, date: string, rounds: number): P
     if (podIds.length < 2) return
 
     const [dives, subscriptions] = await Promise.all([
-      supabase.from('dives').select('user_id').eq('prompt_date', date).gte('rounds', rounds).in('user_id', podIds),
+      supabase.from('dives').select('user_id, total').eq('prompt_date', date).gte('rounds', rounds).in('user_id', podIds),
       supabase.from('push_subscriptions').select('endpoint, user_id, p256dh, auth').in('user_id', podIds).neq('user_id', userId),
     ])
     if (dives.error) throw dives.error
     if (subscriptions.error) throw subscriptions.error
     const finished = new Set(dives.data.map(d => d.user_id as string))
-    if (!finished.has(userId)) return
+    const mine = dives.data.find(d => d.user_id === userId)
+    if (!mine) return
 
-    const messages = podMessages(groups, finished, { id: userId, nickname: user.data.nickname }, date)
+    const messages = podMessages(groups, finished, { id: userId, nickname: user.data.nickname, total: mine.total }, date)
     const vapidDetails = { subject: process.env.VAPID_SUBJECT || 'mailto:push@example.com', publicKey, privateKey }
     const gone: string[] = []
     await Promise.all(subscriptions.data.map(async ({ endpoint, user_id, p256dh, auth }) => {
