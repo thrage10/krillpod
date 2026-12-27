@@ -91,7 +91,8 @@ export async function notifyPod(userId: string, date: string, rounds: number): P
     const finisher = { id: userId, nickname: user.data.nickname as string, total }
 
     const messages = podMessages(groups, new Set(totals.keys()), finisher, date)
-    const vapidDetails = { subject: process.env.VAPID_SUBJECT || 'mailto:push@example.com', publicKey, privateKey }
+    // The subject tells Apple and Google whose notifications these are.
+    const vapidDetails = { subject: 'https://krillpod.vercel.app', publicKey, privateKey }
     const gone: string[] = []
     await Promise.all(subscriptions.data.map(async ({ endpoint, user_id, p256dh, auth, notify_when }) => {
       const podMessage = messages.get(user_id)
