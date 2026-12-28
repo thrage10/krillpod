@@ -794,6 +794,9 @@ function DiveScreen() {
                     ref={inputRef}
                     className="kp-input"
                     placeholder="type one answer..."
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={answer}
                     // Never disabled: that would drop focus and close the phone keyboard. Typing is
                     // ignored for the moment an answer is being checked instead.
