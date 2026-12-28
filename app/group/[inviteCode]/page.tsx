@@ -101,7 +101,14 @@ function GroupScreen() {
       .channel(`group:${inviteCode}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'submissions', filter: `prompt_date=eq.${today}` }, load)
       .subscribe()
-    return () => { channel.unsubscribe() }
+    // Phones cut that connection while the app is in the background, so catch up on
+    // return, e.g. from tapping a notification. Past days are over and never need it.
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      channel.unsubscribe()
+    }
   }, [inviteCode, date, load, router])
 
   // Picking someone in the table brings their dive into view.
