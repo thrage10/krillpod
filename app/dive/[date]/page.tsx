@@ -279,6 +279,7 @@ function DiveScreen() {
   const roundResultRef = useRef<RoundResult | null>(null)
   const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const roundEndsAtRef = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const isGameCompleteRef = useRef(false)
   const totalRoundsRef = useRef(7)
@@ -312,14 +313,14 @@ function DiveScreen() {
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
+    roundEndsAtRef.current = new Date(roundStartedAt).getTime() + ROUND_SECONDS * 1000
 
     function tick() {
-      const elapsed = (Date.now() - new Date(roundStartedAt).getTime()) / 1000
-      const remaining = Math.max(0, Math.ceil(ROUND_SECONDS - elapsed))
+      const remaining = Math.max(0, Math.ceil((roundEndsAtRef.current - Date.now()) / 1000))
       setSecondsLeft(remaining)
 
-      // If an answer is still being checked, keep ticking: it may come back as a
-      // suggestion or a miss, and the round still has to end.
+      // If an answer is still being checked, wait for it. The timer keeps running so
+      // the round still ends if that answer isn't accepted.
       if (remaining === 0 && !roundResultRef.current && !submittingRef.current) autoSubmit()
     }
 
@@ -563,6 +564,10 @@ function DiveScreen() {
       setMyTotalScore((prev) => prev + (data.score ?? 0))
       setDescentPhase('animating')
       loadPodResults(localRoundRef.current)
+    } else if (Date.now() >= roundEndsAtRef.current) {
+      // Time ran out during the check: take any suggestion without showing it
+      autoSubmit()
+      return
     } else if (data.correction) {
       // Krillion recognised a fuzzy correction — ask user to confirm
       setFuzzyPending({ matchedAnswer: data.correction, score: null, data })
