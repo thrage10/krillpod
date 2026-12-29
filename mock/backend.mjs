@@ -141,10 +141,11 @@ function filterFor(query) {
 
 function write(table, body, query, prefer) {
   const keys = query.get('on_conflict')?.split(',') ?? KEYS[table]
-  return [body].flat().map(input => {
+  return [body].flat().flatMap(input => {
     const existing = db[table].find(r => keys.every(k => input[k] !== undefined && r[k] === input[k]))
     if (existing) {
       if (prefer.includes('merge-duplicates')) Object.assign(existing, input)
+      if (prefer.includes('ignore-duplicates')) return [] // like Postgres, only what was inserted
       return existing
     }
     const row = { ...(KEYS[table][0] === 'id' || table === 'submissions' ? { id: randomUUID() } : {}), ...input }

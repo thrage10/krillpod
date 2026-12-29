@@ -31,6 +31,7 @@ async function krillionSubmit(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ date, promptId, answer, previewCorrection, playerId, runId }),
     next: { revalidate: 0 },
+    signal: AbortSignal.timeout(8000),
   })
   if (!res.ok) throw new Error(`krillion submit ${res.status}`)
   return res.json()
@@ -57,15 +58,41 @@ export async function POST(req: Request) {
 
   const supabase = await createClient()
 
-  // Round N is the day's Nth prompt.
-  const { data: prompts } = await supabase
-    .from('prompts')
-    .select('krillion_prompt_id')
+  const loadSaved = async () => (await supabase
+    .from('submissions')
+    .select('matched_answer, score')
+    .eq('user_id', userId)
     .eq('prompt_date', date)
-    .order('krillion_prompt_id')
+    .eq('round', round)
+    .maybeSingle()).data
+
+  // Round N is the day's Nth prompt.
+  const [{ data: prompts }, saved] = await Promise.all([
+    supabase
+      .from('prompts')
+      .select('krillion_prompt_id')
+      .eq('prompt_date', date)
+      .order('krillion_prompt_id'),
+    loadSaved(),
+  ])
 
   const promptId = prompts?.[round - 1]?.krillion_prompt_id
   if (!promptId) return NextResponse.json({ error: 'no prompt for this round' }, { status: 404 })
+
+  const isLastRound = round >= prompts!.length
+  const reply = (matchedAnswer: string | null, score: number | null) => NextResponse.json({
+    matched: matchedAnswer !== null,
+    matchedAnswer,
+    score,
+    exact: matchedAnswer !== null ? true : null,
+    round,
+    isLastRound,
+    recorded: matchedAnswer === null,
+  })
+
+  // A round's first saved result stands. Another tab running out of time, or a retry after
+  // a lost reply, gets that result back instead of replacing it.
+  if (saved) return reply(saved.matched_answer, saved.score)
 
   // One dive per player per day.
   const playerId = userId
@@ -99,22 +126,12 @@ export async function POST(req: Request) {
   // Store the result: a real match, or — on a timeout (final) — a no-answer row
   // (score null) so every round the player reached is recorded. This keeps the
   // "played / completed / next round" counts correct even when a round (including
-  // the last) is timed out. A later correct answer upserts over any earlier row.
+  // the last) is timed out.
   const pointScore = isMatch && krillion!.score != null ? snapTierScore(krillion!.score) : null
   const matchedAnswer = isMatch ? (krillion!.answer ?? answerText) : null
 
-  // Saving the last round finishes the dive, unless it was already saved before.
-  const isLastRound = round >= prompts!.length
-  const { count: savedBefore } = isLastRound
-    ? await supabase
-        .from('submissions')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId)
-        .eq('prompt_date', date)
-        .eq('round', round)
-    : { count: null }
-
-  const { error } = await supabase
+  // Inserts nothing if another request saved this round since we looked.
+  const { data: inserted, error } = await supabase
     .from('submissions')
     .upsert({
       user_id: userId,
@@ -124,12 +141,18 @@ export async function POST(req: Request) {
       matched_answer: matchedAnswer,
       score: pointScore,
       time_ms: timeMsElapsed ?? null,
-    }, { onConflict: 'user_id,prompt_date,round' })
+    }, { onConflict: 'user_id,prompt_date,round', ignoreDuplicates: true })
+    .select('id')
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!inserted.length) {
+    const first = await loadSaved()
+    if (!first) return NextResponse.json({ error: 'lookup failed' }, { status: 500 })
+    return reply(first.matched_answer, first.score)
+  }
 
-  // Sent after the response, so the player never waits on it.
-  if (isLastRound && !savedBefore) after(() => notifyPod(userId, date, prompts!.length))
+  // Saving the last round finishes the dive. Sent after the response, so the player never waits on it.
+  if (isLastRound) after(() => notifyPod(userId, date, prompts!.length))
 
   const posthog = getPostHogServer()
   if (posthog) {
@@ -158,13 +181,5 @@ export async function POST(req: Request) {
     logToPostHog('info', 'dive completed', { prompt_date: date, round_count: prompts!.length, posthogDistinctId: userId })
   }
 
-  return NextResponse.json({
-    matched: isMatch,
-    matchedAnswer,
-    score: pointScore,
-    exact: isMatch ? true : null,
-    round,
-    isLastRound,
-    recorded: !isMatch,
-  })
+  return reply(matchedAnswer, pointScore)
 }
