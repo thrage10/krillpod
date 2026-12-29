@@ -24,7 +24,7 @@ async function krillionSubmit(
   answer: string,
   playerId: string,
   runId: string,
-  previewCorrection = true,
+  previewCorrection: boolean, // false: a close answer is accepted as its correction, without asking
 ): Promise<{ accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }> {
   const res = await fetch(KRILLION_SUBMIT, {
     method: 'POST',
@@ -75,14 +75,14 @@ export async function POST(req: Request) {
   let krillion: { accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string } | null = null
   if (hasAnswer) {
     try {
-      krillion = await krillionSubmit(date, promptId, answerText, playerId, runId)
+      krillion = await krillionSubmit(date, promptId, answerText, playerId, runId, !final)
     } catch {
       logToPostHog('warn', 'krillion scoring unavailable', { prompt_date: date, round, posthogDistinctId: userId })
       return NextResponse.json({ error: 'scoring unavailable' }, { status: 503 })
     }
 
     // Fuzzy correction — tell client to show confirmation, don't store yet.
-    // Skipped on a final (timed-out) submission, which records a no-answer row below.
+    // Never happens on a final (timed-out) submission: Krillion takes the correction itself.
     if (!krillion.accepted && krillion.correction && !final) {
       return NextResponse.json({ matched: false, correction: krillion.correction })
     }
