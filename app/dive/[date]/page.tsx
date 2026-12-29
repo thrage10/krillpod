@@ -57,6 +57,25 @@ async function fetchDiveSubs(supabase: ReturnType<typeof createClient>, date: st
 
 type RoundResult = { matched: boolean; matchedAnswer: string | null; score: number | null; exact: boolean | null }
 
+// `recorded`: the round is over with no answer. `correction`: a suggestion, nothing saved yet.
+type SubmitReply = RoundResult & { recorded?: boolean; correction?: string; expired?: boolean }
+
+// Send an answer to be scored. Null means it couldn't be: no connection, no reply in time, or
+// Krillion is down. Safe to send again, since the server keeps a round's first saved result.
+async function sendAnswer(body: { date: string; userId: string; answer: string; round: number; timeMsElapsed: number; final?: boolean }): Promise<SubmitReply | null> {
+  try {
+    const res = await fetch('/api/dive/submit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12000), // longer than the server waits for Krillion
+    })
+    return res.ok ? await res.json() : null
+  } catch {
+    return null
+  }
+}
+
 const TIER_FLAVOR: Record<number, string> = {
   10: 'Very common. Lots of players named this.',
   15: 'Sounds obscure. Everyone else thought so too.',
@@ -268,7 +287,8 @@ function DiveScreen() {
   const [loadFailed, setLoadFailed] = useState(false)
   const [roundLeaderboard, setRoundLeaderboard] = useState<{ nickname: string; answer: string; score: number | null }[]>([])
   const [noMatchText, setNoMatchText] = useState<string | null>(null)
-  const [fuzzyPending, setFuzzyPending] = useState<{ matchedAnswer: string; score: number | null; data: any } | null>(null)
+  const [problemText, setProblemText] = useState<string | null>(null)
+  const [fuzzyPending, setFuzzyPending] = useState<string | null>(null) // the suggested answer
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [justEnteredRound, setJustEnteredRound] = useState(true)
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'arriving' | 'done'>('idle')
@@ -280,6 +300,8 @@ function DiveScreen() {
   const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const roundEndsAtRef = useRef(0)
+  const rejectedRef = useRef<string | null>(null) // the typed answer whose suggestion they said no to
+  const aliveRef = useRef(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const isGameCompleteRef = useRef(false)
   const totalRoundsRef = useRef(7)
@@ -358,52 +380,58 @@ function DiveScreen() {
     return () => clearInterval(id)
   }, [date, promptIds, expired, expireDive])
 
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
+
+  // The round's result is saved: show it.
+  const finishRound = useCallback((data: RoundResult) => {
+    if (timerRef.current) clearInterval(timerRef.current)
+    roundResultRef.current = data
+    setRoundResult(data)
+    setMyTotalScore((prev) => prev + (data.score ?? 0))
+    setDescentPhase(data.matched ? 'animating' : 'done')
+    setProblemText(null)
+    setSubmitting(false)
+    submittingRef.current = false
+    loadPodResults(localRoundRef.current)
+  }, [loadPodResults])
+
   const autoSubmit = useCallback(async () => {
     // The timer expired: this is the round's FINAL submission. We send final:true
     // so the server records a row even on no answer / no match — so every round the
     // player reached is counted (fixes the "played but one round timed out" case).
-    // It also takes any "did you mean" suggestion, as if the player had said yes.
+    // It also takes any "did you mean" suggestion, as if the player had said yes,
+    // unless they already said no to it.
     if (timerRef.current) clearInterval(timerRef.current)
     submittingRef.current = true
     setSubmitting(true)
     setFuzzyPending(null)
-    const currentAnswer = answerRef.current.trim()
+    setNoMatchText(null)
+    const typed = answerRef.current.trim()
+    const send = () => sendAnswer({
+      date,
+      userId: user!.id,
+      answer: typed === rejectedRef.current ? '' : typed,
+      round: localRoundRef.current,
+      timeMsElapsed: ROUND_SECONDS * 1000,
+      final: true,
+    })
 
-    try {
-      const res = await fetch('/api/dive/submit', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          date,
-          userId: user!.id,
-          answer: currentAnswer,
-          round: localRoundRef.current,
-          timeMsElapsed: ROUND_SECONDS * 1000,
-          final: true,
-        }),
-      })
-      const data = await res.json()
-      if (data.expired) { expireDive(); return }
-      roundResultRef.current = data
-      setRoundResult(data)
-      if (data.matched) {
-        setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
-        setDescentPhase('animating')
-      } else {
-        setDescentPhase('done')
-      }
-    } catch {
-      // Network failure — still end the round so the player isn't stuck.
-      const noAnswer: RoundResult = { matched: false, matchedAnswer: null, score: null, exact: null }
-      roundResultRef.current = noAnswer
-      setRoundResult(noAnswer)
-      setDescentPhase('done')
-    } finally {
-      setSubmitting(false)
-      submittingRef.current = false
-      loadPodResults(localRoundRef.current)
+    // Don't move on until it's saved: a round with nothing saved would be played again after a refresh.
+    let data = await send()
+    while (!data) {
+      if (!aliveRef.current) return
+      setProblemText("COULDN'T SAVE THIS ROUND — RETRYING")
+      await new Promise((res) => setTimeout(res, 2000))
+      if (!aliveRef.current) return
+      data = await send()
     }
-  }, [date, user, loadPodResults, expireDive])
+    if (!aliveRef.current) return
+    if (data.expired) { expireDive(); return }
+    finishRound(data)
+  }, [date, user, finishRound, expireDive])
 
   // Fetch the descent's sprites up front, so none pop in halfway down.
   useEffect(() => {
@@ -530,91 +558,67 @@ function DiveScreen() {
     }
   }, [date, router, startTimer, loadPodResults])
 
-  async function handleSubmit() {
-    if (!answerRef.current.trim() || submittingRef.current || roundResultRef.current) return
+  // Check an answer: what they typed, or the suggestion they said yes to.
+  async function submitAnswer(text: string) {
+    if (!text || submittingRef.current || roundResultRef.current) return
+    const suggestion = fuzzyPending
     submittingRef.current = true
+    rejectedRef.current = null
     setSubmitting(true)
     setNoMatchText(null)
+    setProblemText(null)
+    setFuzzyPending(null)
 
-    const res = await fetch('/api/dive/submit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        date,
-        userId: user!.id,
-        answer: answerRef.current.trim(),
-        round: localRoundRef.current,
-        timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
-      }),
+    const data = await sendAnswer({
+      date,
+      userId: user!.id,
+      answer: text,
+      round: localRoundRef.current,
+      timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
     })
-    const data = await res.json()
+    if (!aliveRef.current) return
 
-    if (data.expired) {
-      submittingRef.current = false
-      setSubmitting(false)
+    if (data?.expired) {
       expireDive()
       return
     }
-
-    if (data.matched) {
-      // Accepted by Krillion — lock in immediately
-      if (timerRef.current) clearInterval(timerRef.current)
-      roundResultRef.current = data
-      setRoundResult(data)
-      setMyTotalScore((prev) => prev + (data.score ?? 0))
-      setDescentPhase('animating')
-      loadPodResults(localRoundRef.current)
-    } else if (Date.now() >= roundEndsAtRef.current) {
+    if (data?.matched || data?.recorded) {
+      // Accepted by Krillion, or this round was already saved (say, in another tab)
+      finishRound(data)
+      return
+    }
+    if (Date.now() >= roundEndsAtRef.current) {
       // Time ran out during the check: take any suggestion without showing it
       autoSubmit()
       return
+    }
+
+    if (!data) {
+      // Never got checked: put everything back so they can press it again
+      setProblemText("COULDN'T CHECK YOUR ANSWER — TRY AGAIN")
+      setFuzzyPending(suggestion)
     } else if (data.correction) {
       // Krillion recognised a fuzzy correction — ask user to confirm
-      setFuzzyPending({ matchedAnswer: data.correction, score: null, data })
+      setFuzzyPending(data.correction)
     } else {
       // No match — show inline error, keep timer running so they can retry
-      setNoMatchText(answerRef.current.trim())
+      setNoMatchText(text)
       setAnswer('')
       answerRef.current = ''
     }
-
     setSubmitting(false)
     submittingRef.current = false
   }
 
-  async function acceptCorrection() {
-    if (!fuzzyPending || submittingRef.current || roundResultRef.current) return
-    const corrected = fuzzyPending.matchedAnswer
+  const handleSubmit = () => submitAnswer(answerRef.current.trim())
+  const acceptCorrection = () => submitAnswer(fuzzyPending ?? '')
+
+  function rejectCorrection() {
+    if (submittingRef.current) return // time just ran out and took it
+    rejectedRef.current = answerRef.current.trim()
     setFuzzyPending(null)
-    submittingRef.current = true
-    setSubmitting(true)
-    try {
-      const res = await fetch('/api/dive/submit', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          date,
-          userId: user!.id,
-          answer: corrected,
-          round: localRoundRef.current,
-          timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
-        }),
-      })
-      const data = await res.json()
-      if (data.matched) {
-        if (timerRef.current) clearInterval(timerRef.current)
-        roundResultRef.current = data
-        setRoundResult(data)
-        setMyTotalScore((prev) => prev + (data.score ?? 0))
-        setDescentPhase('animating')
-        loadPodResults(localRoundRef.current)
-      } else {
-        setDescentPhase('done')
-      }
-    } finally {
-      setSubmitting(false)
-      submittingRef.current = false
-    }
+    setProblemText(null)
+    inputRef.current?.focus()
   }
 
   function handleNext() {
@@ -628,7 +632,9 @@ function DiveScreen() {
       setRoundLeaderboard([])
       setPodRows([])
       setNoMatchText(null)
+      setProblemText(null)
       setFuzzyPending(null)
+      rejectedRef.current = null
       setAnswer('')
       setDescentPhase('idle')
       answerRef.current = ''
@@ -802,6 +808,7 @@ function DiveScreen() {
                       setAnswer(e.target.value)
                       answerRef.current = e.target.value
                       setNoMatchText(null)
+                      setProblemText(null)
                       setFuzzyPending(null)
                     }}
                     // With a suggestion showing, Enter takes it.
@@ -824,9 +831,9 @@ function DiveScreen() {
                   </button>
                 </div>
                 {/* Under the input, so the input stays put */}
-                {noMatchText && (
+                {(problemText || noMatchText) && (
                   <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '16px', color: '#ff5d8f', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
-                    NO MATCH FOR "{noMatchText}" — TRY AGAIN
+                    {problemText ?? `NO MATCH FOR "${noMatchText}" — TRY AGAIN`}
                   </div>
                 )}
               </div>
@@ -835,7 +842,7 @@ function DiveScreen() {
               {fuzzyPending && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ fontFamily: 'var(--font-vt323), monospace', fontSize: '20px', color: '#e8f1ff', letterSpacing: '0.06em', textTransform: 'uppercase', textAlign: 'center' }}>
-                  DID YOU MEAN "{fuzzyPending.matchedAnswer.toUpperCase()}"?
+                  DID YOU MEAN "{fuzzyPending.toUpperCase()}"?
                 </div>
                 {/* These buttons draw a 6px outline outside their box: the padding and gap leave room for it. */}
                 <div style={{ display: 'flex', gap: '22px', padding: '6px' }}>
@@ -843,7 +850,7 @@ function DiveScreen() {
                     className="kp-btn-pink-outline"
                     style={{ flex: 1, minWidth: 0, padding: '10px 4px 8px', whiteSpace: 'nowrap', fontSize: 'clamp(18px, 5.6vw, 22px)' }}
                     onMouseDown={(e) => e.preventDefault()} // keep focus in the input
-                    onClick={() => { setFuzzyPending(null); inputRef.current?.focus() }}
+                    onClick={rejectCorrection}
                   >
                     NO, RETRY
                   </button>

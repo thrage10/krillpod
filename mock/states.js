@@ -12,6 +12,8 @@ const STATES = {
     checking:   { name: 'Checking answer', round: 3, left: 14, type: 'rare', enter: true, hang: '/api/dive/submit' },
     nomatch:    { name: 'No match', round: 3, left: 11, type: 'nope', enter: true },
     didyoumean: { name: 'Did you mean', round: 3, left: 9, type: 'typo', enter: true },
+    checkfailed: { name: "Couldn't check", round: 3, left: 11, type: 'rare', enter: true, fail: '/api/dive/submit' },
+    savefailed: { name: "Couldn't save at 0", round: 3, left: 0, fail: '/api/dive/submit' },
   },
   Descending: {
     descent:    { name: 'Descent (looped)', round: 4, left: 12, type: 'deep cut', enter: true, loop: true },
