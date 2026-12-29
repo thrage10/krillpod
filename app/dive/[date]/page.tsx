@@ -272,7 +272,6 @@ function DiveScreen() {
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [justEnteredRound, setJustEnteredRound] = useState(true)
   const [descentPhase, setDescentPhase] = useState<'idle' | 'animating' | 'arriving' | 'done'>('idle')
-  const [descentFromDepth, setDescentFromDepth] = useState(0)
   const [podRows, setPodRows] = useState<PodRow[]>([])
 
   const answerRef = useRef('')
@@ -280,6 +279,7 @@ function DiveScreen() {
   const roundResultRef = useRef<RoundResult | null>(null)
   const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const roundEndsAtRef = useRef(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const isGameCompleteRef = useRef(false)
   const totalRoundsRef = useRef(7)
@@ -313,18 +313,15 @@ function DiveScreen() {
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
+    roundEndsAtRef.current = new Date(roundStartedAt).getTime() + ROUND_SECONDS * 1000
 
     function tick() {
-      const elapsed = (Date.now() - new Date(roundStartedAt).getTime()) / 1000
-      const remaining = Math.max(0, Math.ceil(ROUND_SECONDS - elapsed))
+      const remaining = Math.max(0, Math.ceil((roundEndsAtRef.current - Date.now()) / 1000))
       setSecondsLeft(remaining)
 
-      if (remaining === 0) {
-        clearInterval(timerRef.current!)
-        if (!roundResultRef.current && !submittingRef.current) {
-          autoSubmit()
-        }
-      }
+      // If an answer is still being checked, wait for it. The timer keeps running so
+      // the round still ends if that answer isn't accepted.
+      if (remaining === 0 && !roundResultRef.current && !submittingRef.current) autoSubmit()
     }
 
     timerRef.current = setInterval(tick, 250)
@@ -365,9 +362,11 @@ function DiveScreen() {
     // The timer expired: this is the round's FINAL submission. We send final:true
     // so the server records a row even on no answer / no match — so every round the
     // player reached is counted (fixes the "played but one round timed out" case).
+    // It also takes any "did you mean" suggestion, as if the player had said yes.
     if (timerRef.current) clearInterval(timerRef.current)
     submittingRef.current = true
     setSubmitting(true)
+    setFuzzyPending(null)
     const currentAnswer = answerRef.current.trim()
 
     try {
@@ -388,8 +387,6 @@ function DiveScreen() {
       roundResultRef.current = data
       setRoundResult(data)
       if (data.matched) {
-        const prevDepth = myTotalScore * 10
-        setDescentFromDepth(prevDepth)
         setMyTotalScore((prev) => prev + (TIER_POINTS[data.score ?? 0] ?? 0))
         setDescentPhase('animating')
       } else {
@@ -406,7 +403,7 @@ function DiveScreen() {
       submittingRef.current = false
       loadPodResults(localRoundRef.current)
     }
-  }, [date, user, loadPodResults, myTotalScore, expireDive])
+  }, [date, user, loadPodResults, expireDive])
 
   // Fetch the descent's sprites up front, so none pop in halfway down.
   useEffect(() => {
@@ -562,13 +559,15 @@ function DiveScreen() {
     if (data.matched) {
       // Accepted by Krillion — lock in immediately
       if (timerRef.current) clearInterval(timerRef.current)
-      const prevDepth = myTotalScore * 10
       roundResultRef.current = data
       setRoundResult(data)
       setMyTotalScore((prev) => prev + (data.score ?? 0))
-      setDescentFromDepth(prevDepth)
       setDescentPhase('animating')
       loadPodResults(localRoundRef.current)
+    } else if (Date.now() >= roundEndsAtRef.current) {
+      // Time ran out during the check: take any suggestion without showing it
+      autoSubmit()
+      return
     } else if (data.correction) {
       // Krillion recognised a fuzzy correction — ask user to confirm
       setFuzzyPending({ matchedAnswer: data.correction, score: null, data })
@@ -604,11 +603,9 @@ function DiveScreen() {
       const data = await res.json()
       if (data.matched) {
         if (timerRef.current) clearInterval(timerRef.current)
-        const prevDepth = myTotalScore * 10
         roundResultRef.current = data
         setRoundResult(data)
         setMyTotalScore((prev) => prev + (data.score ?? 0))
-        setDescentFromDepth(prevDepth)
         setDescentPhase('animating')
         loadPodResults(localRoundRef.current)
       } else {
@@ -634,7 +631,6 @@ function DiveScreen() {
       setFuzzyPending(null)
       setAnswer('')
       setDescentPhase('idle')
-      setDescentFromDepth(0)
       answerRef.current = ''
       submittingRef.current = false
       setSubmitting(false)
@@ -659,6 +655,7 @@ function DiveScreen() {
   const alreadySubmitted = !!roundResult && !descending
   const roundScore = roundResult?.matched ? (roundResult.score ?? 0) : 0
   const tierPts = TIER_POINTS[roundScore] ?? roundScore
+  const descentFromDepth = (myTotalScore - tierPts) * 10 // the total already includes this round
   const tierLabel = (TIER_LABELS[roundScore] ?? '').toUpperCase()
   const tierColor = TIER_COLORS[tierPts] ?? '#7d93b8'
   const tierFlavor = TIER_FLAVOR[tierPts] ?? ''

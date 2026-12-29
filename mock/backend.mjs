@@ -195,19 +195,20 @@ export function supabase(method, table, query, headers, body) {
 
 const plain = text => text.toLowerCase().replace(/[^a-z0-9]/g, '')
 
-function submit({ date, promptId, answer }) {
+function submit({ date, promptId, answer, previewCorrection }) {
   const prompt = promptsFor(date)[Number(promptId.slice(1)) - 1]
   const typed = plain(answer)
   const accept = (tier, name) => ({ accepted: true, tier, score: TIERS[tier], answer: name })
+  const correct = a => (previewCorrection ? { accepted: false, correction: a.name } : accept(a.tier, a.name))
   if (typed === 'nope' || typed.length < 2) return { accepted: false }
-  if (typed === 'typo') return { accepted: false, correction: prompt[1].find(a => a.tier === 'rare').name }
+  if (typed === 'typo') return correct(prompt[1].find(a => a.tier === 'rare'))
   if (typed in TIERS) { // typing a tier's name gets you that tier
     return accept(typed, prompt[1].find(a => a.tier === typed).name)
   }
   const exact = prompt[1].find(a => plain(a.name) === typed)
   if (exact) return accept(exact.tier, exact.name)
   const near = prompt[1].find(a => distance(plain(a.name), typed) <= (typed.length > 5 ? 2 : 1))
-  if (near) return { accepted: false, correction: near.name }
+  if (near) return correct(near)
   // Anything else gets a made-up but steady tier, so you can just play.
   const names = Object.keys(TIERS)
   return accept(names[Math.floor(roll(typed) ** 1.5 * names.length)], answer)
