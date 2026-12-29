@@ -24,7 +24,7 @@ async function krillionSubmit(
   answer: string,
   playerId: string,
   runId: string,
-  previewCorrection: boolean, // false: a close answer is accepted as its correction, without asking
+  previewCorrection: boolean, // false when the timer runs out: a close answer is accepted as its correction, without asking
 ): Promise<{ accepted: boolean; tier?: string; score?: number; answer?: string; correction?: string }> {
   const res = await fetch(KRILLION_SUBMIT, {
     method: 'POST',
