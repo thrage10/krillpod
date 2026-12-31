@@ -14,6 +14,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
 import GroupMembers, { type Member } from '@/components/GroupMembers'
+import GroupSwitcher, { type MyGroup } from '@/components/GroupSwitcher'
 import KrillLogo from '@/components/KrillLogo'
 import Loading, { LoadingKrill } from '@/components/Loading'
 import { usePush } from '@/components/PushProvider'
@@ -79,8 +80,29 @@ function GroupScreen() {
   const playerId = params.get('player')
   const [view, setView] = useState<GroupView | null>(null)
   const [failed, setFailed] = useState(false)
+  const [myGroups, setMyGroups] = useState<MyGroup[]>([])
   const user = getLocalUser()
   const push = usePush()
+
+  // Every pod you're in, for the switcher on the recap heading. Independent of
+  // which pod is on screen, so it's fetched once.
+  useEffect(() => {
+    const u = getLocalUser()
+    if (!u) return
+    let cancelled = false
+    ;(async () => {
+      const { data } = await createClient()
+        .from('group_members')
+        .select('groups(name, invite_code)')
+        .eq('user_id', u.id)
+      if (cancelled || !data) return
+      setMyGroups(data.flatMap((r) => {
+        const g = r.groups as unknown as { name: string; invite_code: string } | null
+        return g ? [{ name: g.name, inviteCode: g.invite_code }] : []
+      }))
+    })()
+    return () => { cancelled = true }
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -165,7 +187,7 @@ function GroupScreen() {
         <div className="kp-column">
           {showRecap ? (
             <div className={`mt-4 ${isToday ? 'mb-2' : 'mb-6'}`}>
-              <h1 className="text-[44px] leading-tight tracking-wider uppercase" style={POD_NAME}>{name}</h1>
+              <GroupSwitcher name={name} groups={myGroups} currentCode={inviteCode} />
               {!isToday && <p className="kp-cyan tracking-wider uppercase text-xl">{formatDate(day.date)}</p>}
             </div>
           ) : (
