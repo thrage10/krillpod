@@ -246,12 +246,19 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, leaving, onAr
           </svg>
         </div>
       ))}
+      {tierScore === 100 && (
+        // The gold shockwave that rings out as the Krillion lands.
+        <div data-kp-krillion-burst style={{ position: 'absolute', left: '50%', top: '50%', zIndex: 5, width: '120px', height: '120px', borderRadius: '50%', border: '3px solid #ffd166', boxShadow: '0 0 30px #ffd16688, inset 0 0 20px #ffd16655', animation: 'kp-krillion-burst 0.9s ease-out both' }} />
+      )}
       <div style={{ position: 'absolute', left: '50%', top: '50%', zIndex: 6, animation: 'kp-sink-bob 1.8s ease-in-out infinite' }}>
         {tierScore > 0 && (
           <>
-            <TierBadge score={tierScore} size={3} iconOnly />
+            {/* A Krillion spins and zooms in before settling; other tiers just appear. */}
+            <div data-kp-krillion-reveal style={tierScore === 100 ? { animation: 'kp-krillion-reveal 1s cubic-bezier(0.18, 0.9, 0.2, 1) both' } : undefined}>
+              <TierBadge score={tierScore} size={3} iconOnly />
+            </div>
             {/* Out of flow, so the sprite stays centred whatever the label's length. */}
-            <div style={{ position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: '10px', whiteSpace: 'nowrap', fontFamily: 'var(--font-vt323), monospace', fontSize: 'min(44px, 11vw)', color: tierColor, textShadow: `0 0 20px ${tierColor}80, 0 2px 6px #040810`, letterSpacing: '0.1em', textTransform: 'uppercase', lineHeight: 1 }}>
+            <div style={{ position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: '10px', whiteSpace: 'nowrap', fontFamily: 'var(--font-vt323), monospace', fontSize: 'min(44px, 11vw)', color: tierColor, textShadow: `0 0 20px ${tierColor}80, 0 2px 6px #040810`, letterSpacing: '0.1em', textTransform: 'uppercase', lineHeight: 1, animation: tierScore === 100 ? 'kp-fade-in 0.45s ease 0.5s both' : undefined }}>
               {TIER_LABELS[tierScore]}
             </div>
           </>

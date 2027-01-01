@@ -15,6 +15,7 @@ import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
 import GroupMembers, { type Member } from '@/components/GroupMembers'
 import GroupSwitcher, { type MyGroup } from '@/components/GroupSwitcher'
+import KrillionMark from '@/components/KrillionMark'
 import KrillLogo from '@/components/KrillLogo'
 import Loading, { LoadingKrill } from '@/components/Loading'
 import { usePush } from '@/components/PushProvider'
@@ -28,7 +29,11 @@ import { createClient } from '@/lib/supabase/client'
 const MAX_PAST_GAMES = 10
 const POD_NAME = { color: '#ff5d8f', textShadow: '0 0 20px #ff5d8f4d', overflowWrap: 'anywhere' } as const
 
-type GroupView = { name: string; members: Member[]; pastDates: string[]; day: Day; isToday: boolean }
+type GroupView = {
+  name: string; members: Member[]; pastDates: string[]; day: Day; isToday: boolean
+  krillionUserIds: Set<string> // members who have ever scored a Krillion (+100)
+  krillionDates: Set<string>   // days a member scored a Krillion (for the flashback list)
+}
 
 async function loadGroup(inviteCode: string, date: string | null): Promise<GroupView | null> {
   const supabase = createClient()
@@ -47,14 +52,23 @@ async function loadGroup(inviteCode: string, date: string | null): Promise<Group
   const ids = people.map(p => p.userId)
 
   const today = getGameDate()
-  const [day, { data: dives }] = await Promise.all([
+  const [day, { data: dives }, { data: krills }] = await Promise.all([
     fetchDay(supabase, date ?? today, ids),
     supabase
       .from('dives')
       .select('user_id, prompt_date, total, rounds')
       .in('user_id', ids)
       .order('prompt_date', { ascending: false }),
+    // Every Krillion (+100) anyone in the group has ever scored — powers the gold-krill badges.
+    supabase
+      .from('submissions')
+      .select('user_id, prompt_date')
+      .in('user_id', ids)
+      .eq('score', 100),
   ])
+
+  const krillionUserIds = new Set((krills ?? []).map(k => k.user_id as string))
+  const krillionDates = new Set((krills ?? []).map(k => k.prompt_date as string))
 
   // A dive still in progress would drag its player's average down.
   const finished = (dives ?? []).filter(d => d.prompt_date < today || d.rounds >= day.prompts.length)
@@ -66,7 +80,7 @@ async function loadGroup(inviteCode: string, date: string | null): Promise<Group
     .sort((a, b) => (b.average ?? -1) - (a.average ?? -1))
 
   const pastDates = [...new Set((dives ?? []).map(d => d.prompt_date as string))].filter(d => d < today).slice(0, MAX_PAST_GAMES)
-  return { name: group.name, members, pastDates, day, isToday: day.date === today }
+  return { name: group.name, members, pastDates, day, isToday: day.date === today, krillionUserIds, krillionDates }
 }
 
 const formatDate = (date: string) =>
@@ -160,7 +174,7 @@ function GroupScreen() {
     )
   }
 
-  const { name, members, pastDates, day, isToday } = view
+  const { name, members, pastDates, day, isToday, krillionUserIds, krillionDates } = view
   const me = day.players.find(p => p.userId === user?.id)
   const answered = answeredCount(me)
   // The recap gives away today's answers, so it waits until your own dive is finished.
@@ -169,7 +183,7 @@ function GroupScreen() {
   // Your dive is in and someone else's isn't: the moment hearing about it is useful.
   const offerPush = isToday && push.undecided
     && members.some(m => answeredCount(day.players.find(p => p.userId === m.userId)) < day.prompts.length)
-  const memberTable = <GroupMembers members={members} myUserId={user?.id} />
+  const memberTable = <GroupMembers members={members} myUserId={user?.id} krillionUserIds={krillionUserIds} />
 
   const select = (userId: string) => {
     const next = new URLSearchParams(params)
@@ -211,6 +225,7 @@ function GroupScreen() {
                 day={day}
                 members={members}
                 myUserId={user?.id}
+                krillionUserIds={krillionUserIds}
                 selectedId={selectedId}
                 onSelect={select}
                 action={offerPush && (
@@ -243,7 +258,10 @@ function GroupScreen() {
                   className="flex justify-between items-center px-4 py-3 text-left tracking-wider text-lg uppercase"
                   style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050', fontFamily: 'var(--font-vt323), monospace', cursor: 'pointer' }}
                 >
-                  <span className="kp-foam">{formatDate(d)}</span>
+                  <span className="flex items-center">
+                    <span className="kp-foam">{formatDate(d)}</span>
+                    {krillionDates.has(d) && <KrillionMark />}
+                  </span>
                   <span
                     className="text-base tracking-wider uppercase px-2 py-1"
                     style={{ background: '#0d2a1a', color: '#4de3ff', boxShadow: '0 0 0 1px #4de3ff40' }}

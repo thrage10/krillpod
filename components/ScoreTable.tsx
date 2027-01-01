@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import KrillionMark from '@/components/KrillionMark'
 import type { Day, DayPlayer } from '@/lib/day'
 import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 
@@ -8,11 +9,13 @@ import { TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 // name" column on mobile, split player/TOTAL on desktop (toggled with Tailwind
 // hidden/lg:table-cell, no JS). border-collapse must be `separate` for sticky
 // cells to work in Safari/Chrome; fixed widths give known `left`s.
-export default function ScoreTable({ title, day, members, myUserId, selectedId, onSelect, action }: {
+export default function ScoreTable({ title, day, members, myUserId, krillionUserIds, selectedId, onSelect, action }: {
   title: string
   day: Day
   members: { userId: string; nickname: string }[]
   myUserId: string | undefined
+  /** Members who have ever scored a Krillion (+100) — get the gold krill beside their name. */
+  krillionUserIds: Set<string>
   selectedId: string | undefined
   onSelect: (userId: string) => void
   /** Sits at the other end of the title's line. */
@@ -73,7 +76,7 @@ export default function ScoreTable({ title, day, members, myUserId, selectedId, 
                     onClick={onOpen}
                   >
                     <div style={{ boxSizing: 'border-box', width: MERGED_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '15px', letterSpacing: '0.03em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                      {row.played && <span style={{ color: '#ff5d8f' }}>[{row.total}] </span>}{row.nickname}
+                      {row.played && <span style={{ color: '#ff5d8f' }}>[{row.total}] </span>}{row.nickname}{krillionUserIds.has(row.userId) && <KrillionMark size={0.34} />}
                     </div>
                   </td>
                   {/* desktop: player */}
@@ -83,7 +86,7 @@ export default function ScoreTable({ title, day, members, myUserId, selectedId, 
                     onClick={onOpen}
                   >
                     <div style={{ boxSizing: 'border-box', width: NAME_W, padding: '8px 12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: nameColor, fontSize: '16px', letterSpacing: '0.07em', textTransform: 'uppercase', textShadow: isMe ? '0 0 10px #4de3ff60' : undefined }}>
-                      {row.played ? `#${ri + 1} ` : ''}{row.nickname}
+                      {row.played ? `#${ri + 1} ` : ''}{row.nickname}{krillionUserIds.has(row.userId) && <KrillionMark size={0.34} />}
                     </div>
                   </td>
                   {/* desktop: TOTAL */}

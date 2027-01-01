@@ -376,6 +376,25 @@ body::before {
   50%       { transform: translate(-50%, calc(-50% + 7px)); }
 }
 
+/* A Krillion (+100): the gold krill spins in from nothing and overshoots full size
+   before settling — a spin-grow reveal, played over the start of the descent. */
+@keyframes kp-krillion-reveal {
+  0%   { transform: rotate(-540deg) scale(0);    opacity: 0; filter: brightness(2.4) saturate(1.4); }
+  55%  { transform: rotate(18deg)   scale(1.3);  opacity: 1; filter: brightness(1.7) saturate(1.2); }
+  78%  { transform: rotate(-7deg)   scale(0.92);             filter: brightness(1.15); }
+  100% { transform: rotate(0)       scale(1);    opacity: 1; filter: brightness(1); }
+}
+/* The gold shockwave that rings out behind it as it lands. */
+@keyframes kp-krillion-burst {
+  0%   { transform: translate(-50%, -50%) scale(0.2); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No spin/zoom/shockwave for people who opt out of motion. */
+  [data-kp-krillion-reveal] { animation: none !important; }
+  [data-kp-krillion-burst]  { display: none !important; }
+}
+
 /* The menu: a full-height panel that slides in from the right. Browsers without
    @starting-style show and hide it without the slide. */
 .kp-drawer {
