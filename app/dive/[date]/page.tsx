@@ -145,6 +145,7 @@ function RoundDots({ total, current }: { total: number; current: number }) {
 const OCEAN = 'linear-gradient(to bottom, #0a1f3c 0%, #060e1f 55%, #050a14 100%)'
 
 const DESCENT_FADE_MS = 300
+const KRILLION_CONSUME_MS = 950 // a Krillion's spin-up and grow-to-fullscreen climax, before the score card
 
 // px is the drawn width; near things (higher speed) rise faster. Sprites are drawn facing left; flip turns them right.
 type OceanObjSpec = { type: 'schooler' | 'puffer' | 'rare' | 'deepcut' | 'plankton' | 'bubble' | 'kelp'; x: number; speed: number; px: number; flip?: boolean }
@@ -196,6 +197,7 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, leaving, onAr
 }) {
   const duration = Math.max(1800, 1200 + (toDepth - fromDepth) * 3)
   const travel = duration * 0.07 // how far the scene rises, in % of screen height
+  const isKrillion = tierScore === 100
 
   useEffect(() => {
     // Puts the phone keyboard away; the prompt's input is still mounted underneath.
@@ -207,7 +209,7 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, leaving, onAr
 
   useEffect(() => {
     if (!leaving) return
-    const timer = setTimeout(onGone, DESCENT_FADE_MS)
+    const timer = setTimeout(onGone, isKrillion ? KRILLION_CONSUME_MS : DESCENT_FADE_MS)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when leaving starts
   }, [leaving])
@@ -218,7 +220,7 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, leaving, onAr
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 50, overflow: 'hidden', background: OCEAN, pointerEvents: leaving ? 'none' : undefined, animation: leaving ? `kp-fade-out ${DESCENT_FADE_MS}ms ease-in-out both` : `kp-fade-in ${DESCENT_FADE_MS}ms ease-in-out both` }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 50, overflow: 'hidden', background: OCEAN, pointerEvents: leaving ? 'none' : undefined, animation: leaving ? (isKrillion ? 'none' : `kp-fade-out ${DESCENT_FADE_MS}ms ease-in-out both`) : `kp-fade-in ${DESCENT_FADE_MS}ms ease-in-out both` }}>
       {scenery.map((obj, i) => (
         <div key={i} style={{ position: 'absolute', left: `${obj.x}%`, top: `${obj.y}%`, zIndex: 2, willChange: 'transform', animation: `kp-descent-scroll ${duration}ms cubic-bezier(0.45, 0, 0.55, 1) both`, '--kp-rise': `${-travel * obj.speed}vh` } as React.CSSProperties}>
           {obj.type === 'bubble' ? (
@@ -250,17 +252,31 @@ function DescentScreen({ fromDepth, toDepth, tierColor, tierScore, leaving, onAr
         // The gold shockwave that rings out as the Krillion lands.
         <div data-kp-krillion-burst style={{ position: 'absolute', left: '50%', top: '50%', zIndex: 5, width: '120px', height: '120px', borderRadius: '50%', border: '3px solid #ffd166', boxShadow: '0 0 30px #ffd16688, inset 0 0 20px #ffd16655', animation: 'kp-krillion-burst 0.9s ease-out both' }} />
       )}
-      <div style={{ position: 'absolute', left: '50%', top: '50%', zIndex: 6, animation: 'kp-sink-bob 1.8s ease-in-out infinite' }}>
+      <div style={{ position: 'absolute', left: '50%', top: '50%', zIndex: isKrillion && leaving ? 20 : 6, animation: 'kp-sink-bob 1.8s ease-in-out infinite' }}>
         {tierScore > 0 && (
           <>
-            {/* A Krillion spins and zooms in before settling; other tiers just appear. */}
-            <div data-kp-krillion-reveal style={tierScore === 100 ? { animation: 'kp-krillion-reveal 1s cubic-bezier(0.18, 0.9, 0.2, 1) both' } : undefined}>
+            {isKrillion ? (
+              // The krill spins fast the whole way down (outer), popping in on arrival then
+              // zooming up to swallow the screen on the way out (inner).
+              <div data-kp-krillion-spin style={{ animation: `kp-krillion-spin ${leaving ? '0.16s' : '0.3s'} linear infinite` }}>
+                <div
+                  data-kp-krillion-scale
+                  style={{ animation: leaving
+                    ? `kp-krillion-consume ${KRILLION_CONSUME_MS}ms cubic-bezier(0.55, 0, 0.9, 0.25) both`
+                    : 'kp-krillion-pop 0.5s cubic-bezier(0.18, 0.9, 0.2, 1) both' }}
+                >
+                  <TierBadge score={tierScore} size={3} iconOnly />
+                </div>
+              </div>
+            ) : (
               <TierBadge score={tierScore} size={3} iconOnly />
-            </div>
-            {/* Out of flow, so the sprite stays centred whatever the label's length. */}
-            <div style={{ position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: '10px', whiteSpace: 'nowrap', fontFamily: 'var(--font-vt323), monospace', fontSize: 'min(44px, 11vw)', color: tierColor, textShadow: `0 0 20px ${tierColor}80, 0 2px 6px #040810`, letterSpacing: '0.1em', textTransform: 'uppercase', lineHeight: 1, animation: tierScore === 100 ? 'kp-fade-in 0.45s ease 0.5s both' : undefined }}>
-              {TIER_LABELS[tierScore]}
-            </div>
+            )}
+            {/* Out of flow, so the sprite stays centred whatever the label's length. Hidden once the Krillion starts swallowing the screen. */}
+            {!(isKrillion && leaving) && (
+              <div style={{ position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', marginTop: '10px', whiteSpace: 'nowrap', fontFamily: 'var(--font-vt323), monospace', fontSize: 'min(44px, 11vw)', color: tierColor, textShadow: `0 0 20px ${tierColor}80, 0 2px 6px #040810`, letterSpacing: '0.1em', textTransform: 'uppercase', lineHeight: 1, animation: isKrillion ? 'kp-fade-in 0.45s ease 0.5s both' : undefined }}>
+                {TIER_LABELS[tierScore]}
+              </div>
+            )}
           </>
         )}
       </div>
