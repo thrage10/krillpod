@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { fetchToday, fetchPopularity } from '@/lib/krillion/fetch'
 import { snapshotCurve } from '@/lib/krillion/snapshot-curve'
 import { findTierAction, fetchTieredAnswers, pickExamples } from '@/lib/krillion/tiers'
+import { saveFullAnswers } from '@/lib/krillion/archive'
 import { getGameDate } from '@/lib/game-date'
 
 // Runs a few times through the day (9am/12pm/3pm ET). Krillion publishes
@@ -23,6 +24,7 @@ export async function GET(req: Request) {
   const today = getGameDate()
   const errors: string[] = []
   const updated: string[] = []
+  const archived: string[] = []
 
   // Prompt texts — keep them fresh and ensure a row exists even if fetch-prompts missed.
   const promptTexts: Record<string, string> = {}
@@ -40,13 +42,24 @@ export async function GET(req: Request) {
     const actionId = await findTierAction()
     for (const [promptId, counts] of Object.entries(pop.prompts)) {
       // On failure keep whatever is already stored.
-      let answers
+      let full
       try {
-        answers = pickExamples(await fetchTieredAnswers(actionId, today, promptId, revision), counts)
+        full = await fetchTieredAnswers(actionId, today, promptId, revision)
       } catch (e) {
         errors.push(`tiers ${promptId}: ${e}`)
         continue
       }
+
+      // Keep the whole list for local archive scoring before trimming it to recap
+      // examples. Best-effort: a storage hiccup must never block the popularity update.
+      try {
+        await saveFullAnswers(supabase, today, promptId, full)
+        archived.push(promptId)
+      } catch (e) {
+        errors.push(`archive ${promptId}: ${e}`)
+      }
+
+      const answers = pickExamples(full, counts)
       const row: Record<string, unknown> = {
         id: `${today}:${promptId}`,
         prompt_date: today,
@@ -74,7 +87,7 @@ export async function GET(req: Request) {
     errors.push(`curve: ${e}`)
   }
 
-  return NextResponse.json({ date: today, updated, errors, curve })
+  return NextResponse.json({ date: today, updated, archived, errors, curve })
 }
 
 function authorized(req: Request): boolean {
