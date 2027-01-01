@@ -22,7 +22,7 @@ import Loading from '@/components/Loading'
 import PodGrid, { type PodRow } from '@/components/PodGrid'
 import TierBadge from '@/components/TierBadge'
 
-const ROUND_SECONDS = 28
+const ROUND_SECONDS = 28 // default per-round timer; a user's round_seconds column overrides it
 
 // Per-user, per-day record of when the current round's timer started, kept in
 // localStorage so a page refresh RESUMES the dive and keeps the timer running
@@ -279,6 +279,7 @@ function DiveScreen() {
   const [roundResult, setRoundResult] = useState<RoundResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState(ROUND_SECONDS)
+  const [roundSeconds, setRoundSeconds] = useState(ROUND_SECONDS) // this player's round length (drives the dial)
   const [localRound, setLocalRound] = useState(1)
   const [myTotalScore, setMyTotalScore] = useState(0)
   const [isGameComplete, setIsGameComplete] = useState(false)
@@ -300,6 +301,7 @@ function DiveScreen() {
   const localRoundRef = useRef(1)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const roundEndsAtRef = useRef(0)
+  const roundSecondsRef = useRef(ROUND_SECONDS) // mirror of roundSeconds for the memoised timer callbacks
   const rejectedRef = useRef<string | null>(null) // the typed answer whose suggestion they said no to
   const aliveRef = useRef(true)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -335,7 +337,7 @@ function DiveScreen() {
 
   const startTimer = useCallback((roundStartedAt: string) => {
     if (timerRef.current) clearInterval(timerRef.current)
-    roundEndsAtRef.current = new Date(roundStartedAt).getTime() + ROUND_SECONDS * 1000
+    roundEndsAtRef.current = new Date(roundStartedAt).getTime() + roundSecondsRef.current * 1000
 
     function tick() {
       const remaining = Math.max(0, Math.ceil((roundEndsAtRef.current - Date.now()) / 1000))
@@ -415,7 +417,7 @@ function DiveScreen() {
       userId: user!.id,
       answer: typed === rejectedRef.current ? '' : typed,
       round: localRoundRef.current,
-      timeMsElapsed: ROUND_SECONDS * 1000,
+      timeMsElapsed: roundSecondsRef.current * 1000,
       final: true,
     })
 
@@ -510,6 +512,13 @@ function DiveScreen() {
       if (cancelled) return
       podIdsRef.current = podIds
 
+      // A per-user round length (null → the default). Loaded before any timer starts.
+      const { data: userRow } = await supabase.from('users').select('round_seconds').eq('id', localUser!.id).maybeSingle()
+      if (cancelled) return
+      const rs = (userRow?.round_seconds as number | null) ?? ROUND_SECONDS
+      roundSecondsRef.current = rs
+      setRoundSeconds(rs)
+
       // Pick up at the first unanswered round. A past day can't be played, only
       // recapped. (The "TIME'S UP" expiry only happens live, when the clock crosses
       // 05:00 UTC mid-dive.)
@@ -574,7 +583,7 @@ function DiveScreen() {
       userId: user!.id,
       answer: text,
       round: localRoundRef.current,
-      timeMsElapsed: (ROUND_SECONDS - secondsLeft) * 1000,
+      timeMsElapsed: (roundSecondsRef.current - secondsLeft) * 1000,
     })
     if (!aliveRef.current) return
 
@@ -792,7 +801,7 @@ function DiveScreen() {
               {/* prompt, timer and input stay visible together, keyboard up or down. */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <SonarTimer secondsLeft={secondsLeft} total={ROUND_SECONDS} />
+                  <SonarTimer secondsLeft={secondsLeft} total={roundSeconds} />
                   <input
                     ref={inputRef}
                     className="kp-input"
