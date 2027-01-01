@@ -2,9 +2,9 @@
 
 /**
  * The pod-name heading on the recap screen. When you belong to more than one
- * group it grows a small down-chevron (MOBILE ONLY) that opens a dropdown of your
- * other pods, so you can jump straight to one without going back home. In a single
- * group — or on desktop — it's just the heading, with no change in behaviour.
+ * group it grows a small down-chevron — on every device, same behaviour — that
+ * opens a dropdown of your other pods, so you can jump straight to one without
+ * going back home. In a single group it's just the heading, unchanged.
  */
 
 import { useEffect, useState } from 'react'
@@ -37,13 +37,12 @@ export default function GroupSwitcher({ name, groups, currentCode }: { name: str
     <div className="relative">
       <div className="flex items-center gap-2">
         {heading}
-        {/* Mobile only — desktop keeps the plain heading. */}
         <button
           type="button"
           aria-label="Switch pod"
           aria-expanded={open}
           onClick={() => setOpen(o => !o)}
-          className="sm:hidden shrink-0"
+          className="shrink-0"
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             width: '30px', height: '30px',
@@ -63,10 +62,10 @@ export default function GroupSwitcher({ name, groups, currentCode }: { name: str
 
       {open && (
         <>
-          {/* Tap anywhere else to dismiss. */}
-          <div className="sm:hidden" style={{ position: 'fixed', inset: 0, zIndex: 30 }} onClick={() => setOpen(false)} />
+          {/* Tap/click anywhere else to dismiss. */}
+          <div style={{ position: 'fixed', inset: 0, zIndex: 30 }} onClick={() => setOpen(false)} />
           <div
-            className="sm:hidden kp-appear"
+            className="kp-appear"
             style={{
               position: 'absolute', top: '100%', left: 0, marginTop: '10px', zIndex: 40,
               minWidth: '220px', maxWidth: 'calc(100vw - 48px)',
