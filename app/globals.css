@@ -37,6 +37,9 @@ html {
 /* Signed-in players are on their way to /group: don't flash the sign-in form at them. */
 [data-signed-in] .kp-landing { visibility: hidden; }
 
+/* Your row on the leaderboard: stays at the bottom (or top) of the screen until its place scrolls into view. */
+.kp-pinned-row > td { position: sticky; top: 0; bottom: 0; z-index: 2; background: #0d1f2e; box-shadow: 0 -1px 0 #4de3ff60, 0 1px 0 #4de3ff60; }
+
 /* TODAY'S GAME table. Narrow screens (phones): the table keeps its natural width
    and scrolls horizontally inside its box, with the player + TOTAL columns frozen.
    Desktop (lg+): the whole table fills the panel and nothing scrolls — prompt
