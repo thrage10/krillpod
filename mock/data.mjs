@@ -25,3 +25,11 @@ export const MATES = [
   { nickname: 'barnacle_bob', skill: 0.1, today: true },
   { nickname: 'marina', skill: 0.15, today: false },
 ]
+// Players outside the pod, for the global leaderboard. `days` is how many past days they've dived.
+export const STRANGERS = [
+  { nickname: 'captain_nemo', skill: 0.4, days: 5 },
+  { nickname: 'one_lucky_dive', skill: 0.6, days: 1 },
+  { nickname: 'longest_nickname_yet', skill: 0.2, days: 5 },
+  { nickname: 'puddle', skill: 0, days: 5 },
+  { nickname: 'test', skill: 0.5, days: 5, is_test: true }, // shouldn't show up on it
+]

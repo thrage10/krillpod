@@ -11,9 +11,9 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import AverageTable, { type Member } from '@/components/AverageTable'
 import BackChevron from '@/components/BackChevron'
 import DayRecap from '@/components/DayRecap'
-import GroupMembers, { type Member } from '@/components/GroupMembers'
 import GroupSwitcher, { type MyGroup } from '@/components/GroupSwitcher'
 import KrillionMark from '@/components/KrillionMark'
 import KrillLogo from '@/components/KrillLogo'
@@ -183,7 +183,7 @@ function GroupScreen() {
   // Your dive is in and someone else's isn't: the moment hearing about it is useful.
   const offerPush = isToday && push.undecided
     && members.some(m => answeredCount(day.players.find(p => p.userId === m.userId)) < day.prompts.length)
-  const memberTable = <GroupMembers members={members} myUserId={user?.id} krillionUserIds={krillionUserIds} />
+  const memberTable = <AverageTable title="GROUP MEMBERS" members={members} myUserId={user?.id} krillionUserIds={krillionUserIds} />
 
   const select = (userId: string) => {
     const next = new URLSearchParams(params)
