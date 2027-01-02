@@ -6,7 +6,9 @@ name: Merge open PRs
 # OWNER_TOKEN must belong to the owner so that they are the author of the merge commits.
 on:
   schedule:
-    - cron: "17 14 * * *" # UTC
+    # Just after 10pm, because GitHub can delay or drop runs at the start of the hour
+    - cron: "7 22 * * *"
+      timezone: "America/New_York"
   workflow_dispatch:
     inputs:
       dry_run:
