@@ -2,7 +2,7 @@
 // (just the REST features the app uses) and Krillion's API. Restarting wipes it.
 import { randomUUID } from 'node:crypto'
 import { distance } from 'fastest-levenshtein'
-import { MATES, POD, PROMPTS, TIERS } from './data.mjs'
+import { MATES, POD, PROMPTS, STRANGERS, TIERS } from './data.mjs'
 
 const DAY = 86400000
 const PAST_DAYS = 5
@@ -30,6 +30,9 @@ for (const { id, nickname } of mates) {
   db.group_members.push({ group_id: pod.id, user_id: id })
 }
 
+const strangers = STRANGERS.map(s => ({ ...s, id: randomUUID() }))
+for (const { id, nickname } of strangers) db.users.push({ id, nickname })
+
 const promptsFor = date => Array.from({ length: ROUNDS }, (_, i) => PROMPTS[(Math.floor(Date.parse(date) / DAY) * 3 + i) % PROMPTS.length])
 const CURVE = Array.from({ length: 28 }, (_, i) => Math.round(1000 * Math.exp(-((i - 9) ** 2) / 32)))
 
@@ -53,6 +56,7 @@ function ensureDay(date, isToday) {
       answers: answers.map(a => ({ name: a.name, score: points(a.tier), aliases: [], verified: true })),
     })
     for (const mate of mates) if (!isToday || mate.today) answerPrompt(mate, date, i, mate.skill)
+    for (const s of strangers) if (!isToday && date >= gameDate(s.days)) answerPrompt(s, date, i, s.skill)
   })
   db.score_curves.push({ prompt_date: date, dist: CURVE })
 }
@@ -88,6 +92,21 @@ function dives() {
   }
   return [...byDive.values()]
 }
+
+// Same as supabase/migrations/013_player_averages.sql.
+function playerAverages() {
+  const finished = dives().filter(d => d.prompt_date < gameDate() || d.rounds >= ROUNDS)
+  return db.users.flatMap(({ id, nickname }) => {
+    const mine = finished.filter(d => d.user_id === id)
+    if (mine.length === 0) return []
+    return {
+      user_id: id, nickname, dives: mine.length,
+      average: mine.reduce((sum, d) => sum + d.total, 0) / mine.length,
+      has_krillion: db.submissions.some(s => s.user_id === id && s.score === 100),
+    }
+  })
+}
+const VIEWS = { dives, player_averages: playerAverages }
 
 const RELATIONS = {
   group_members: { groups: r => db.groups.find(g => g.id === r.group_id) ?? null, users: r => db.users.find(u => u.id === r.user_id) ?? null },
@@ -125,6 +144,8 @@ function project(table, row, select) {
 const NOT_FILTERS = new Set(['select', 'order', 'limit', 'on_conflict', 'columns'])
 const OPS = {
   eq: (a, b) => String(a) === b,
+  gt: (a, b) => (typeof a === 'number' ? a > Number(b) : a > b),
+  gte: (a, b) => (typeof a === 'number' ? a >= Number(b) : a >= b),
   lte: (a, b) => (typeof a === 'number' ? a <= Number(b) : a <= b),
   ilike: (a, b) => String(a).toLowerCase() === b.toLowerCase(),
   in: (a, b) => splitTop(b.slice(1, -1)).some(v => v.replace(/^"|"$/g, '') === String(a)),
@@ -161,12 +182,15 @@ export function supabase(method, table, query, headers, body) {
   seedToday()
   const prefer = headers.prefer ?? ''
   try {
-    if (table !== 'dives' && !db[table]) throw new Error(`no mock table ${table}`)
+    if (!VIEWS[table] && !db[table]) throw new Error(`no mock table ${table}`)
     let rows
     if (method === 'GET' || method === 'HEAD') {
-      rows = (table === 'dives' ? dives() : db[table]).filter(filterFor(query))
-      const [col, dir] = (query.get('order') ?? '').split('.')
-      if (col) rows.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1))
+      rows = (VIEWS[table]?.() ?? db[table]).filter(filterFor(query))
+      // Last column first: sorting is stable, so the first one ends up deciding.
+      for (const part of (query.get('order') ?? '').split(',').reverse()) {
+        const [col, dir] = part.split('.')
+        if (col) rows.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1))
+      }
     } else if (method === 'POST') rows = write(table, body, query, prefer)
     else if (method === 'DELETE') {
       const match = filterFor(query)
