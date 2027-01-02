@@ -7,9 +7,8 @@ import { getGameDate } from '@/lib/game-date'
 // Runs daily at 05:10 UTC, just after Krillion's 05:00 UTC reset.
 // Writes the day's prompt texts from /api/today, which is available immediately at reset.
 // The game is fully playable with prompts alone: submissions are scored live via
-// Krillion's /api/submit at play time. The answer bank for the post-game
-// recap (a few examples per tier) is filled in later by /api/cron/update-popularity
-// (Krillion's /api/answer-popularity returns 403 until popularity accrues through the day).
+// Krillion's /api/submit at play time. The full answer lists behind the post-game recap are
+// saved later in the day by /api/cron/update-popularity.
 export async function GET(req: Request) {
   if (!authorized(req)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
@@ -27,8 +26,6 @@ export async function GET(req: Request) {
   try {
     const todayData = await fetchToday()
     for (const p of todayData.prompts) {
-      // Only prompt-identifying columns here — omitting `answers` so a later
-      // update-popularity run (or an existing bank) is never wiped by this write.
       const { error } = await supabase
         .from('prompts')
         .upsert(

@@ -8,7 +8,8 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { krillion, newPlayer, supabase } from './backend.mjs'
+import { gzipSync } from 'node:zlib'
+import { answerList, krillion, newPlayer, supabase } from './backend.mjs'
 
 const PORT = Number(process.env.MOCK_PORT) || 3918
 const NEXT_PORT = PORT + 1
@@ -78,6 +79,13 @@ http.createServer(async (req, res) => {
     if (path.startsWith('/__supabase/rest/v1/')) {
       const r = supabase(req.method, path.split('/').pop(), url.searchParams, req.headers, await readJson(req))
       return sendJson(res, r.status, r.body, r.headers)
+    }
+    const storage = '/__supabase/storage/v1/object/answer-archive/'
+    if (path.startsWith(storage)) {
+      const list = answerList(path.slice(storage.length))
+      if (!list) return sendJson(res, 400, { statusCode: '404', error: 'not_found', message: 'Object not found' })
+      res.writeHead(200, { 'content-type': 'application/gzip' })
+      return res.end(gzipSync(JSON.stringify(list)))
     }
     if (path.startsWith('/__krillion')) {
       const body = krillion(path.slice('/__krillion'.length), await readJson(req))

@@ -6,6 +6,12 @@ export type Answer = {
   quip?: string
 }
 
+// An answer in a prompt's full list. `count` is how many players gave it, if known.
+export type SavedAnswer = { name: string; score: number; aliases: string[]; quip?: string; count?: number }
+
+// A search result. `alias` is set when that's what matched, not the name.
+export type AnswerMatch = { name: string; score: number; alias?: string }
+
 export type Prompt = {
   id: string
   prompt_date: string

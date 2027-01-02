@@ -1,4 +1,4 @@
-import type { Answer } from '@/lib/types'
+import type { SavedAnswer } from '@/lib/types'
 import { KRILLION_URL } from '@/lib/krillion/site'
 
 // Krillion's real tier for every answer to a prompt, from the same call its own
@@ -12,11 +12,7 @@ const ACTION_NAME = 'renderDailyAnswerRound'
 // Krillion tier -> points, matching TIER_POINTS.
 const TIER_SCORE: Record<string, number> = { plankton: 10, tooclever: 15, schooler: 30, rare: 60, deepcut: 85, krillion: 100 }
 
-// The recap shows up to 8 answers per tier, so keep spares for when the pod already
-// said some of these. The full list can be 10,000+.
-const KEEP_PER_TIER = 16
-
-type TieredAnswer = { answer: string; displayAnswer?: string; tier: string; quip?: string }
+type TieredAnswer = { answer: string; displayAnswer?: string; aliases?: string[] | string; tier: string; quip?: string }
 
 export async function findTierAction(): Promise<string> {
   const page = await fetch(SITE, { cache: 'no-store' })
@@ -50,15 +46,15 @@ export async function fetchTieredAnswers(actionId: string, date: string, promptI
   throw new Error('no tiered answers in response')
 }
 
-// The most popular few answers in each tier. `counts` is how many players gave each.
-export function pickExamples(answers: TieredAnswer[], counts: Record<string, number>): Answer[] {
+// Krillion's list as we save it. `counts` is how many players gave each answer.
+export function toSavedAnswers(answers: TieredAnswer[], counts: Record<string, number>): SavedAnswer[] {
   // React's wire format writes missing values as "$undefined".
-  const text = (v?: string) => (v && !v.startsWith('$') ? v : undefined)
-  return Object.entries(TIER_SCORE).flatMap(([tier, score]) =>
-    answers
-      .filter(a => a.tier === tier && text(a.answer))
-      .sort((a, b) => (counts[b.answer] ?? 0) - (counts[a.answer] ?? 0))
-      .slice(0, KEEP_PER_TIER)
-      .map(a => ({ name: text(a.displayAnswer) ?? a.answer, score, aliases: [], verified: true, quip: text(a.quip) }))
-  )
+  const text = (v?: string) => (v && !v.startsWith('$undefined') ? v : undefined)
+  return answers.flatMap(a => {
+    const score = TIER_SCORE[a.tier]
+    if (!text(a.answer) || !score) return []
+    const name = text(a.displayAnswer) ?? a.answer
+    const aliases = Array.isArray(a.aliases) ? a.aliases : []
+    return [{ name, score, aliases: name === a.answer ? aliases : [a.answer, ...aliases], quip: text(a.quip), count: counts[a.answer] ?? counts[name] }]
+  })
 }

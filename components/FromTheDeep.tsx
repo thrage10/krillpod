@@ -1,7 +1,8 @@
+import AnswerSearch from '@/components/AnswerSearch'
 import type { PodAnswer } from '@/lib/awards'
 import { TIER_LABELS, TIER_POINTS, type Answer } from '@/lib/types'
 
-export type AnswerBankState = { status: 'error' } | { status: 'ready'; answers: Answer[] }
+export type AnswerBankState = { status: 'error' } | { status: 'ready'; answers: Answer[]; total: number }
 
 const TIER_ORDER = [10, 15, 30, 60, 85, 100] as const
 
@@ -19,12 +20,11 @@ const CHIP_COLORS = {
 
 // One prompt's answers by tier, shallow to deep: what the pod said (named under the
 // chip) plus example answers. Pod scores are the ones Krillion gave at
-// play time. Example tiers are Krillion's own, saved by the update-popularity cron;
-// older days only have a popularity guess that is often wrong, so those are skipped.
-export default function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
-  bank: AnswerBankState; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
+// play time. Below them, a search of every answer, on days that have the full list.
+export default function FromTheDeep({ promptId, bank, onRetry, podAnswers, myUserId }: {
+  promptId: string; bank: AnswerBankState; onRetry: () => void; podAnswers: PodAnswer[]; myUserId: string | undefined
 }) {
-  const examples = bank.status === 'ready' ? bank.answers.filter(a => a.verified) : []
+  const examples = bank.status === 'ready' ? bank.answers : []
   const said = new Set(podAnswers.map(a => a.answer?.toLowerCase()))
   const misses = podAnswers.filter(a => !a.score)
 
@@ -93,6 +93,9 @@ export default function FromTheDeep({ bank, onRetry, podAnswers, myUserId }: {
         <p style={{ ...noteStyle, fontSize: '14px', marginTop: '8px', overflowWrap: 'anywhere' }}>
           NO SCORE: {misses.map(a => a.answer ? `${a.nickname} (${a.answer})` : a.nickname).join(', ')}
         </p>
+      )}
+      {bank.status === 'ready' && bank.total > 0 && (
+        <AnswerSearch promptId={promptId} total={bank.total} myUserId={myUserId} />
       )}
       {bank.status === 'error' && (
         <button className="kp-btn-cyan" onClick={onRetry} style={{ marginTop: '12px' }}>COULDN&apos;T LOAD ANSWERS — RETRY</button>

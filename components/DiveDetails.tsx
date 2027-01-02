@@ -2,9 +2,8 @@
 
 import { useRef, useState } from 'react'
 import FromTheDeep, { type AnswerBankState } from '@/components/FromTheDeep'
-import { createClient } from '@/lib/supabase/client'
 import { answersByRound, type Day, type DayPlayer } from '@/lib/day'
-import { MISS_COLOR, TIER_COLORS, TIER_LABELS, TIER_POINTS, type Answer } from '@/lib/types'
+import { MISS_COLOR, TIER_COLORS, TIER_LABELS, TIER_POINTS } from '@/lib/types'
 
 // One player's dive, prompt by prompt. Opening a prompt shows everyone's answers.
 export default function DiveDetails({ day, player, title, myUserId }: {
@@ -19,12 +18,10 @@ export default function DiveDetails({ day, player, title, myUserId }: {
   async function loadBank(promptId: string) {
     if (requestedRef.current.has(promptId)) return
     requestedRef.current.add(promptId)
-    const { data, error } = await createClient().from('prompts').select('answers').eq('id', promptId).single()
-    if (error) requestedRef.current.delete(promptId) // allow a retry
-    setBanks(prev => ({
-      ...prev,
-      [promptId]: error ? { status: 'error' } : { status: 'ready', answers: (data.answers ?? []) as Answer[] },
-    }))
+    const params = new URLSearchParams({ prompt: promptId, ...(myUserId && { user: myUserId }) })
+    const data = await fetch(`/api/answers?${params}`).then(res => (res.ok ? res.json() : null)).catch(() => null)
+    if (!data) requestedRef.current.delete(promptId) // allow a retry
+    setBanks(prev => ({ ...prev, [promptId]: data ? { status: 'ready', ...data } : { status: 'error' } }))
   }
 
   return (
@@ -93,6 +90,7 @@ export default function DiveDetails({ day, player, title, myUserId }: {
               {expanded && (
                 <div style={{ borderTop: '1px solid #1b3050', padding: '12px 14px' }}>
                   <FromTheDeep
+                    promptId={prompt.id}
                     bank={banks[prompt.id]}
                     onRetry={() => loadBank(prompt.id)}
                     podAnswers={podAnswers[i + 1]}
