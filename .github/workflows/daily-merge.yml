@@ -3,7 +3,8 @@ name: Merge open PRs
 # Once a day, or when run by hand from the Actions tab, merges every open PR that is ready,
 # from the repo owner's account. No review is required: mark a PR as draft to hold it back.
 # PRs from forks and bots are never merged, since anyone can open one on a public repo.
-# OWNER_TOKEN must belong to the owner so that they are the author of the merge commits.
+# PRs are squashed, so each commit on main keeps the PR author. OWNER_TOKEN is the owner's
+# token, so the merge itself is done by them.
 on:
   schedule:
     - cron: "17 14 * * *" # UTC
@@ -54,7 +55,7 @@ jobs:
             head=${entry#*:}
             if [ "$DRY_RUN" = "true" ]; then
               echo "#$pr: would merge"
-            elif gh pr merge "$pr" --merge --match-head-commit "$head"; then
+            elif gh pr merge "$pr" --squash --match-head-commit "$head"; then
               echo "#$pr: merged"
             else
               echo "::error::#$pr: could not merge"
