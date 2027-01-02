@@ -31,7 +31,7 @@ for (const { id, nickname } of mates) {
 }
 
 const strangers = STRANGERS.map(s => ({ ...s, id: randomUUID() }))
-for (const { id, nickname } of strangers) db.users.push({ id, nickname })
+for (const { id, nickname, is_test = false } of strangers) db.users.push({ id, nickname, is_test })
 
 const promptsFor = date => Array.from({ length: ROUNDS }, (_, i) => PROMPTS[(Math.floor(Date.parse(date) / DAY) * 3 + i) % PROMPTS.length])
 const CURVE = Array.from({ length: 28 }, (_, i) => Math.round(1000 * Math.exp(-((i - 9) ** 2) / 32)))
@@ -93,10 +93,10 @@ function dives() {
   return [...byDive.values()]
 }
 
-// Same as supabase/migrations/013_player_averages.sql.
+// Same as supabase/migrations/014_test_users.sql.
 function playerAverages() {
   const finished = dives().filter(d => d.prompt_date < gameDate() || d.rounds >= ROUNDS)
-  return db.users.flatMap(({ id, nickname }) => {
+  return db.users.filter(u => !u.is_test).flatMap(({ id, nickname }) => {
     const mine = finished.filter(d => d.user_id === id)
     if (mine.length === 0) return []
     return {
