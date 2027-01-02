@@ -43,7 +43,7 @@ function MenuPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M2 2l14 14M16 2 2 16" /></svg>
           </button>
         </div>
-        <button className={ROW} style={{ borderBottom: RULE }} onClick={pick(() => router.push('/group/leaderboard'))}>Leaderboard</button>
+        <button className={ROW} style={{ borderBottom: RULE }} onClick={pick(() => router.push('/group/leaderboard'))}>Global Leaderboard</button>
         {push.label && (
           <button className={ROW} style={{ borderBottom: RULE }} onClick={pick(push.openSettings)}>
             Notifications <span className={`text-lg whitespace-nowrap ${push.label === 'Off' ? 'kp-drift' : 'kp-cyan'}`}>{push.label}</span>

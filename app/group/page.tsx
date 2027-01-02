@@ -143,15 +143,6 @@ function HomeScreen() {
               </div>
             )}
 
-            <button
-              onClick={() => router.push('/group/leaderboard')}
-              className="flex w-full justify-between items-center px-5 py-4 mb-8 text-left tracking-wider text-2xl uppercase cursor-pointer"
-              style={{ background: '#101d33', boxShadow: '0 0 0 1px #1b3050' }}
-            >
-              GLOBAL LEADERBOARD
-              <svg width="10" height="16" viewBox="0 0 14 22" fill="none" stroke="#7d93b8" strokeWidth="3" aria-hidden="true"><path d="m2 2 9 9-9 9" /></svg>
-            </button>
-
             <div className="flex flex-col gap-3">
               {/* JOIN — neon blue */}
               <div style={{ border: '2px solid #4de3ff', boxShadow: '0 0 20px #4de3ff20', padding: '20px' }}>
