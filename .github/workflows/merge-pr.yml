@@ -1,0 +1,61 @@
+name: Merge a PR
+run-name: "Merge ${{ inputs.pr || github.ref_name }}"
+
+# Run by hand from the Actions tab. Pick a branch under "Use workflow from" to merge its PR
+# into main, from the repo owner's account. The branch needs to contain this file, so for
+# older branches leave it on main and enter the PR number instead.
+# OWNER_TOKEN must belong to the owner so that they are the author of the merge commit.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number (only if you did not pick a branch above)
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.OWNER_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      BRANCH: ${{ github.ref_name }}
+      PR: ${{ inputs.pr }}
+    steps:
+      - name: Merge the PR
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          login=$(gh api user --jq .login)
+          [ "$login" = "$OWNER" ] || fail "OWNER_TOKEN belongs to $login, not $OWNER"
+
+          pr=${PR#\#}
+          if [ -n "$pr" ]; then
+            [[ "$pr" =~ ^[0-9]+$ ]] || fail "The PR number must be a number"
+            # Both were picked, so it is not clear which one to merge
+            [ "$BRANCH" = "main" ] || fail "Pick a branch or enter a PR number, not both"
+          else
+            [ "$BRANCH" != "main" ] || fail "Pick a branch, or enter a PR number"
+            pr=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
+              --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+            [ -n "$pr" ] || fail "$BRANCH has no open PR into main"
+          fi
+
+          info=$(gh pr view "$pr" --json state,isDraft,isCrossRepository,baseRefName,headRefOid --jq '
+            .headRefOid + " " + (
+              if .state != "OPEN" then "is not open"
+              elif .baseRefName != "main" then "does not go into main"
+              elif .isDraft then "is a draft"
+              elif .isCrossRepository then "is from a fork, merge it by hand"
+              else "" end)')
+          head=${info%% *}
+          problem=${info#* }
+          [ -z "$problem" ] || fail "#$pr $problem"
+
+          gh pr merge "$pr" --merge --match-head-commit "$head"
+          echo "Merged #$pr" | tee -a "$GITHUB_STEP_SUMMARY"
