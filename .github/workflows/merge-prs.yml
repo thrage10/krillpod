@@ -1,14 +1,10 @@
 name: Merge open PRs
 
-# Once a day, or when run by hand from the Actions tab, merges every open PR that is ready,
-# from the repo owner's account. No review is required: mark a PR as draft to hold it back.
+# Run by hand from the Actions tab. Merges every open PR that is ready, from the repo
+# owner's account. No review is required: mark a PR as draft to hold it back.
 # PRs from forks and bots are never merged, since anyone can open one on a public repo.
 # OWNER_TOKEN must belong to the owner so that they are the author of the merge commits.
 on:
-  schedule:
-    # Just after 10pm, because GitHub can delay or drop runs at the start of the hour
-    - cron: "7 22 * * *"
-      timezone: "America/New_York"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,7 +15,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: daily-merge
+  group: merge-prs
 
 jobs:
   merge:
@@ -29,7 +25,7 @@ jobs:
       GH_TOKEN: ${{ secrets.OWNER_TOKEN }}
       GH_REPO: ${{ github.repository }}
       OWNER: ${{ github.repository_owner }}
-      DRY_RUN: ${{ inputs.dry_run || false }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - name: Merge open PRs
         run: |
