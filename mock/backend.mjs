@@ -216,6 +216,14 @@ export function supabase(method, table, query, headers, body) {
   }
 }
 
+// The saved answer list for "<date>/p1.json.gz". The oldest day has none, like days before lists were saved.
+export function answerList(path) {
+  const [, date, round] = path.match(/^(\d{4}-\d{2}-\d{2})\/p(\d+)\.json\.gz$/) ?? []
+  const prompt = date && date > gameDate(PAST_DAYS) && promptsFor(date)[round - 1]
+  if (!prompt) return null
+  return prompt[1].map((a, i) => ({ name: a.name, score: points(a.tier), aliases: [`the ${a.name}`, `${a.name}z`], count: 100 - i }))
+}
+
 // ── Krillion ────────────────────────────────────────────────────────────────
 
 const plain = text => text.toLowerCase().replace(/[^a-z0-9]/g, '')
